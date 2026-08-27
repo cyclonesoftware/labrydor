@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>dotnet-Labrydor.Agent-a233f88c-0153-46af-b643-32ce8776c9e9</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="9.0.19" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Labrydor.Application\Labrydor.Application.csproj" />
+    <ProjectReference Include="..\Labrydor.Infrastructure\Labrydor.Infrastructure.csproj" />
+    <ProjectReference Include="..\Labrydor.Domain\Labrydor.Domain.csproj" />
+  </ItemGroup>
+</Project>

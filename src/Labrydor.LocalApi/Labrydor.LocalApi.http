@@ -1,0 +1,11 @@
+@Labrydor.LocalApi_HostAddress = http://localhost:5075
+
+GET {{Labrydor.LocalApi_HostAddress}}/health
+Accept: application/json
+
+###
+
+GET {{Labrydor.LocalApi_HostAddress}}/api/system/statuses
+Accept: application/json
+
+###

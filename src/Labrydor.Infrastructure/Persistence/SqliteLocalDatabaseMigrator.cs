@@ -1,0 +1,269 @@
+using Labrydor.Application.Persistence;
+using Microsoft.Data.Sqlite;
+
+namespace Labrydor.Infrastructure.Persistence;
+
+public sealed class SqliteLocalDatabaseMigrator : ILocalDatabaseMigrator
+{
+    public const int LatestSchemaVersion = 1;
+
+    private readonly string _databasePath;
+
+    public SqliteLocalDatabaseMigrator(string databasePath)
+    {
+        if (string.IsNullOrWhiteSpace(databasePath))
+        {
+            throw new ArgumentException("Database path must not be blank.", nameof(databasePath));
+        }
+
+        _databasePath = databasePath;
+    }
+
+    public async Task MigrateAsync(CancellationToken cancellationToken)
+    {
+        EnsureDirectoryExists();
+
+        try
+        {
+            await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
+            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+            await ExecuteNonQueryAsync(
+                connection,
+                """
+                PRAGMA journal_mode = WAL;
+                """,
+                cancellationToken).ConfigureAwait(false);
+
+            await EnsureSchemaVersionTableAsync(connection, cancellationToken).ConfigureAwait(false);
+
+            IReadOnlySet<int> appliedVersions = await GetAppliedVersionsAsync(connection, cancellationToken)
+                .ConfigureAwait(false);
+
+            int currentVersion = appliedVersions.Count == 0 ? 0 : appliedVersions.Max();
+
+            if (currentVersion > LatestSchemaVersion)
+            {
+                throw new LocalDatabaseMigrationException(
+                    $"Local database schema version {currentVersion} is newer than supported version {LatestSchemaVersion}.");
+            }
+
+            if (!appliedVersions.Contains(1))
+            {
+                await ApplyMigration0001Async(connection, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (SqliteException exception)
+        {
+            throw new LocalDatabaseMigrationException(
+                $"Local database migration failed for '{_databasePath}'.",
+                exception);
+        }
+    }
+
+    private void EnsureDirectoryExists()
+    {
+        string? directory = Path.GetDirectoryName(Path.GetFullPath(_databasePath));
+
+        if (!string.IsNullOrWhiteSpace(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+    }
+
+    private static async Task EnsureSchemaVersionTableAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await ExecuteNonQueryAsync(
+            connection,
+            """
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version INTEGER PRIMARY KEY,
+                applied_at_utc TEXT NOT NULL
+            );
+            """,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<IReadOnlySet<int>> GetAppliedVersionsAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText =
+            """
+            SELECT version
+            FROM schema_migrations;
+            """;
+
+        HashSet<int> versions = new();
+
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            versions.Add(reader.GetInt32(0));
+        }
+
+        return versions;
+    }
+
+    private static async Task ApplyMigration0001Async(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using SqliteTransaction transaction = connection.BeginTransaction();
+
+        await ExecuteNonQueryAsync(
+            connection,
+            transaction,
+            """
+            CREATE TABLE IF NOT EXISTS filesystem_events (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                id TEXT NOT NULL UNIQUE,
+                watch_id TEXT NOT NULL,
+                kind INTEGER NOT NULL,
+                path TEXT NOT NULL,
+                previous_path TEXT NULL,
+                observed_at_utc TEXT NOT NULL,
+                recorded_at_utc TEXT NOT NULL,
+                status INTEGER NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_filesystem_events_status_sequence
+            ON filesystem_events(status, sequence);
+
+            CREATE TABLE IF NOT EXISTS logical_filesystem_events (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                id TEXT NOT NULL UNIQUE,
+                raw_event_id TEXT NULL,
+                watch_id TEXT NOT NULL,
+                kind INTEGER NOT NULL,
+                path TEXT NOT NULL,
+                previous_path TEXT NULL,
+                observed_at_utc TEXT NOT NULL,
+                ready_at_utc TEXT NOT NULL,
+                status INTEGER NOT NULL,
+                correlation_key TEXT NULL,
+                FOREIGN KEY (raw_event_id) REFERENCES filesystem_events(id)
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_logical_filesystem_events_status_sequence
+            ON logical_filesystem_events(status, sequence);
+
+            CREATE TABLE IF NOT EXISTS workflow_executions (
+                id TEXT PRIMARY KEY,
+                workflow_id TEXT NOT NULL,
+                watch_id TEXT NOT NULL,
+                logical_event_id TEXT NOT NULL,
+                status INTEGER NOT NULL,
+                created_at_utc TEXT NOT NULL,
+                updated_at_utc TEXT NOT NULL,
+                started_at_utc TEXT NULL,
+                completed_at_utc TEXT NULL,
+                retry_count INTEGER NOT NULL DEFAULT 0,
+                next_retry_at_utc TEXT NULL,
+                last_error TEXT NULL,
+                FOREIGN KEY (logical_event_id) REFERENCES logical_filesystem_events(id)
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_workflow_executions_status_updated
+            ON workflow_executions(status, updated_at_utc);
+
+            CREATE TABLE IF NOT EXISTS action_executions (
+                id TEXT PRIMARY KEY,
+                workflow_execution_id TEXT NOT NULL,
+                action_id TEXT NOT NULL,
+                status INTEGER NOT NULL,
+                created_at_utc TEXT NOT NULL,
+                updated_at_utc TEXT NOT NULL,
+                started_at_utc TEXT NULL,
+                completed_at_utc TEXT NULL,
+                attempt INTEGER NOT NULL DEFAULT 0,
+                next_retry_at_utc TEXT NULL,
+                result_code TEXT NULL,
+                error TEXT NULL,
+                FOREIGN KEY (workflow_execution_id) REFERENCES workflow_executions(id)
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_action_executions_workflow_execution
+            ON action_executions(workflow_execution_id);
+
+            CREATE TABLE IF NOT EXISTS monitoring_checkpoints (
+                watch_id TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                checkpoint_kind TEXT NOT NULL,
+                checkpoint_value TEXT NOT NULL,
+                updated_at_utc TEXT NOT NULL,
+                PRIMARY KEY (watch_id, provider, checkpoint_kind)
+            );
+
+            CREATE TABLE IF NOT EXISTS local_configuration_state (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                active_version INTEGER NOT NULL,
+                activated_at_utc TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS audit_events (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                id TEXT NOT NULL UNIQUE,
+                actor TEXT NOT NULL,
+                action TEXT NOT NULL,
+                target TEXT NOT NULL,
+                previous_value TEXT NULL,
+                new_value TEXT NULL,
+                recorded_at_utc TEXT NOT NULL,
+                source TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_audit_events_sequence
+            ON audit_events(sequence);
+
+            CREATE TABLE IF NOT EXISTS outbound_export_state (
+                stream_name TEXT PRIMARY KEY,
+                cursor_value TEXT NOT NULL,
+                updated_at_utc TEXT NOT NULL,
+                last_error TEXT NULL
+            );
+            """,
+            cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand versionCommand = connection.CreateCommand();
+        versionCommand.Transaction = transaction;
+        versionCommand.CommandText =
+            """
+            INSERT INTO schema_migrations (version, applied_at_utc)
+            VALUES ($version, $appliedAtUtc);
+            """;
+        versionCommand.Parameters.AddWithValue("$version", 1);
+        versionCommand.Parameters.AddWithValue("$appliedAtUtc", SqliteLocalDatabase.FormatDateTime(DateTimeOffset.UtcNow));
+        await versionCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task ExecuteNonQueryAsync(
+        SqliteConnection connection,
+        string commandText,
+        CancellationToken cancellationToken)
+    {
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = commandText;
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task ExecuteNonQueryAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string commandText,
+        CancellationToken cancellationToken)
+    {
+        await using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = commandText;
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+}

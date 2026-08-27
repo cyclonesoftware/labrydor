@@ -1,0 +1,284 @@
+using Labrydor.Application.Events;
+using Labrydor.Application.Workflows;
+using Labrydor.Domain.Watches;
+using Labrydor.Domain.Workflows;
+using Labrydor.Infrastructure.Persistence;
+using Microsoft.Data.Sqlite;
+
+namespace Labrydor.Infrastructure.Workflows;
+
+public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
+{
+    private readonly string _databasePath;
+
+    public SqliteWorkflowExecutionStore(string databasePath)
+    {
+        if (string.IsNullOrWhiteSpace(databasePath))
+        {
+            throw new ArgumentException("Database path must not be blank.", nameof(databasePath));
+        }
+
+        _databasePath = databasePath;
+    }
+
+    public async Task UpsertWorkflowExecutionAsync(
+        WorkflowExecutionState execution,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(execution);
+
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText =
+            """
+            INSERT INTO workflow_executions (
+                id,
+                workflow_id,
+                watch_id,
+                logical_event_id,
+                status,
+                created_at_utc,
+                updated_at_utc,
+                started_at_utc,
+                completed_at_utc,
+                retry_count,
+                next_retry_at_utc,
+                last_error)
+            VALUES (
+                $id,
+                $workflowId,
+                $watchId,
+                $logicalEventId,
+                $status,
+                $createdAtUtc,
+                $updatedAtUtc,
+                $startedAtUtc,
+                $completedAtUtc,
+                $retryCount,
+                $nextRetryAtUtc,
+                $lastError)
+            ON CONFLICT(id) DO UPDATE SET
+                workflow_id = excluded.workflow_id,
+                watch_id = excluded.watch_id,
+                logical_event_id = excluded.logical_event_id,
+                status = excluded.status,
+                created_at_utc = excluded.created_at_utc,
+                updated_at_utc = excluded.updated_at_utc,
+                started_at_utc = excluded.started_at_utc,
+                completed_at_utc = excluded.completed_at_utc,
+                retry_count = excluded.retry_count,
+                next_retry_at_utc = excluded.next_retry_at_utc,
+                last_error = excluded.last_error;
+            """;
+        AddWorkflowExecutionParameters(command, execution);
+
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<WorkflowExecutionState?> GetWorkflowExecutionAsync(
+        WorkflowExecutionId executionId,
+        CancellationToken cancellationToken)
+    {
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText =
+            """
+            SELECT
+                id,
+                workflow_id,
+                watch_id,
+                logical_event_id,
+                status,
+                created_at_utc,
+                updated_at_utc,
+                started_at_utc,
+                completed_at_utc,
+                retry_count,
+                next_retry_at_utc,
+                last_error
+            FROM workflow_executions
+            WHERE id = $id;
+            """;
+        command.Parameters.AddWithValue("$id", executionId.ToString());
+
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        return ReadWorkflowExecution(reader);
+    }
+
+    public async Task UpsertActionExecutionAsync(
+        ActionExecutionState execution,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(execution);
+
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText =
+            """
+            INSERT INTO action_executions (
+                id,
+                workflow_execution_id,
+                action_id,
+                status,
+                created_at_utc,
+                updated_at_utc,
+                started_at_utc,
+                completed_at_utc,
+                attempt,
+                next_retry_at_utc,
+                result_code,
+                error)
+            VALUES (
+                $id,
+                $workflowExecutionId,
+                $actionId,
+                $status,
+                $createdAtUtc,
+                $updatedAtUtc,
+                $startedAtUtc,
+                $completedAtUtc,
+                $attempt,
+                $nextRetryAtUtc,
+                $resultCode,
+                $error)
+            ON CONFLICT(id) DO UPDATE SET
+                workflow_execution_id = excluded.workflow_execution_id,
+                action_id = excluded.action_id,
+                status = excluded.status,
+                created_at_utc = excluded.created_at_utc,
+                updated_at_utc = excluded.updated_at_utc,
+                started_at_utc = excluded.started_at_utc,
+                completed_at_utc = excluded.completed_at_utc,
+                attempt = excluded.attempt,
+                next_retry_at_utc = excluded.next_retry_at_utc,
+                result_code = excluded.result_code,
+                error = excluded.error;
+            """;
+        AddActionExecutionParameters(command, execution);
+
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<ActionExecutionState>> GetActionExecutionsAsync(
+        WorkflowExecutionId workflowExecutionId,
+        CancellationToken cancellationToken)
+    {
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText =
+            """
+            SELECT
+                id,
+                workflow_execution_id,
+                action_id,
+                status,
+                created_at_utc,
+                updated_at_utc,
+                started_at_utc,
+                completed_at_utc,
+                attempt,
+                next_retry_at_utc,
+                result_code,
+                error
+            FROM action_executions
+            WHERE workflow_execution_id = $workflowExecutionId
+            ORDER BY created_at_utc, id;
+            """;
+        command.Parameters.AddWithValue("$workflowExecutionId", workflowExecutionId.ToString());
+
+        List<ActionExecutionState> executions = new();
+
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            executions.Add(ReadActionExecution(reader));
+        }
+
+        return executions;
+    }
+
+    private static void AddWorkflowExecutionParameters(
+        SqliteCommand command,
+        WorkflowExecutionState execution)
+    {
+        command.Parameters.AddWithValue("$id", execution.Id.ToString());
+        command.Parameters.AddWithValue("$workflowId", execution.WorkflowId.ToString());
+        command.Parameters.AddWithValue("$watchId", execution.WatchId.ToString());
+        command.Parameters.AddWithValue("$logicalEventId", execution.LogicalEventId.ToString());
+        command.Parameters.AddWithValue("$status", (int)execution.Status);
+        command.Parameters.AddWithValue("$createdAtUtc", SqliteLocalDatabase.FormatDateTime(execution.CreatedAtUtc));
+        command.Parameters.AddWithValue("$updatedAtUtc", SqliteLocalDatabase.FormatDateTime(execution.UpdatedAtUtc));
+        SqliteLocalDatabase.AddNullableDateTime(command.Parameters, "$startedAtUtc", execution.StartedAtUtc);
+        SqliteLocalDatabase.AddNullableDateTime(command.Parameters, "$completedAtUtc", execution.CompletedAtUtc);
+        command.Parameters.AddWithValue("$retryCount", execution.RetryCount);
+        SqliteLocalDatabase.AddNullableDateTime(command.Parameters, "$nextRetryAtUtc", execution.NextRetryAtUtc);
+        SqliteLocalDatabase.AddNullableString(command.Parameters, "$lastError", execution.LastError);
+    }
+
+    private static void AddActionExecutionParameters(
+        SqliteCommand command,
+        ActionExecutionState execution)
+    {
+        command.Parameters.AddWithValue("$id", execution.Id.ToString());
+        command.Parameters.AddWithValue("$workflowExecutionId", execution.WorkflowExecutionId.ToString());
+        command.Parameters.AddWithValue("$actionId", execution.ActionId.ToString());
+        command.Parameters.AddWithValue("$status", (int)execution.Status);
+        command.Parameters.AddWithValue("$createdAtUtc", SqliteLocalDatabase.FormatDateTime(execution.CreatedAtUtc));
+        command.Parameters.AddWithValue("$updatedAtUtc", SqliteLocalDatabase.FormatDateTime(execution.UpdatedAtUtc));
+        SqliteLocalDatabase.AddNullableDateTime(command.Parameters, "$startedAtUtc", execution.StartedAtUtc);
+        SqliteLocalDatabase.AddNullableDateTime(command.Parameters, "$completedAtUtc", execution.CompletedAtUtc);
+        command.Parameters.AddWithValue("$attempt", execution.Attempt);
+        SqliteLocalDatabase.AddNullableDateTime(command.Parameters, "$nextRetryAtUtc", execution.NextRetryAtUtc);
+        SqliteLocalDatabase.AddNullableString(command.Parameters, "$resultCode", execution.ResultCode);
+        SqliteLocalDatabase.AddNullableString(command.Parameters, "$error", execution.Error);
+    }
+
+    private static WorkflowExecutionState ReadWorkflowExecution(SqliteDataReader reader)
+    {
+        return new WorkflowExecutionState(
+            new WorkflowExecutionId(Guid.Parse(reader.GetString(0))),
+            new WorkflowId(Guid.Parse(reader.GetString(1))),
+            new WatchId(Guid.Parse(reader.GetString(2))),
+            new LogicalFilesystemEventId(Guid.Parse(reader.GetString(3))),
+            (ExecutionStatus)reader.GetInt32(4),
+            SqliteLocalDatabase.ParseDateTime(reader.GetString(5)),
+            SqliteLocalDatabase.ParseDateTime(reader.GetString(6)),
+            reader.IsDBNull(7) ? null : SqliteLocalDatabase.ParseDateTime(reader.GetString(7)),
+            reader.IsDBNull(8) ? null : SqliteLocalDatabase.ParseDateTime(reader.GetString(8)),
+            reader.GetInt32(9),
+            reader.IsDBNull(10) ? null : SqliteLocalDatabase.ParseDateTime(reader.GetString(10)),
+            reader.IsDBNull(11) ? null : reader.GetString(11));
+    }
+
+    private static ActionExecutionState ReadActionExecution(SqliteDataReader reader)
+    {
+        return new ActionExecutionState(
+            new ActionExecutionId(Guid.Parse(reader.GetString(0))),
+            new WorkflowExecutionId(Guid.Parse(reader.GetString(1))),
+            new WorkflowActionId(Guid.Parse(reader.GetString(2))),
+            (ExecutionStatus)reader.GetInt32(3),
+            SqliteLocalDatabase.ParseDateTime(reader.GetString(4)),
+            SqliteLocalDatabase.ParseDateTime(reader.GetString(5)),
+            reader.IsDBNull(6) ? null : SqliteLocalDatabase.ParseDateTime(reader.GetString(6)),
+            reader.IsDBNull(7) ? null : SqliteLocalDatabase.ParseDateTime(reader.GetString(7)),
+            reader.GetInt32(8),
+            reader.IsDBNull(9) ? null : SqliteLocalDatabase.ParseDateTime(reader.GetString(9)),
+            reader.IsDBNull(10) ? null : reader.GetString(10),
+            reader.IsDBNull(11) ? null : reader.GetString(11));
+    }
+}
