@@ -5,7 +5,7 @@ namespace Labrydor.Infrastructure.Persistence;
 
 public sealed class SqliteLocalDatabaseMigrator : ILocalDatabaseMigrator
 {
-    public const int LatestSchemaVersion = 1;
+    public const int LatestSchemaVersion = 2;
 
     private readonly string _databasePath;
 
@@ -51,6 +51,11 @@ public sealed class SqliteLocalDatabaseMigrator : ILocalDatabaseMigrator
             if (!appliedVersions.Contains(1))
             {
                 await ApplyMigration0001Async(connection, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (!appliedVersions.Contains(2))
+            {
+                await ApplyMigration0002Async(connection, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (SqliteException exception)
@@ -239,6 +244,41 @@ public sealed class SqliteLocalDatabaseMigrator : ILocalDatabaseMigrator
             VALUES ($version, $appliedAtUtc);
             """;
         versionCommand.Parameters.AddWithValue("$version", 1);
+        versionCommand.Parameters.AddWithValue("$appliedAtUtc", SqliteLocalDatabase.FormatDateTime(DateTimeOffset.UtcNow));
+        await versionCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task ApplyMigration0002Async(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using SqliteTransaction transaction = connection.BeginTransaction();
+
+        await ExecuteNonQueryAsync(
+            connection,
+            transaction,
+            """
+            CREATE TABLE IF NOT EXISTS monitoring_snapshots (
+                watch_id TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                format_version INTEGER NOT NULL,
+                captured_at_utc TEXT NOT NULL,
+                entries_json TEXT NOT NULL,
+                PRIMARY KEY (watch_id, provider)
+            );
+            """,
+            cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand versionCommand = connection.CreateCommand();
+        versionCommand.Transaction = transaction;
+        versionCommand.CommandText =
+            """
+            INSERT INTO schema_migrations (version, applied_at_utc)
+            VALUES ($version, $appliedAtUtc);
+            """;
+        versionCommand.Parameters.AddWithValue("$version", 2);
         versionCommand.Parameters.AddWithValue("$appliedAtUtc", SqliteLocalDatabase.FormatDateTime(DateTimeOffset.UtcNow));
         await versionCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 

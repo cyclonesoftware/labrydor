@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes to Labrydor core are documented in this file.
+
+This changelog follows the spirit of Keep a Changelog, but each dated section is treated as a release instead of using an Unreleased section.
+
+## 2026-08-27
+
+### Added
+
+- Added the Agent-side monitoring provider abstraction so local and UNC paths can be watched without leaking Windows-specific APIs into Domain or Application.
+- Added `IFilesystemMonitor` (a provider for one monitoring mode) and `IFilesystemMonitorSession` (a per-watch running monitor with pause, resume, stop, disposal, and a health snapshot).
+- Added `IFilesystemMonitorSelector` and `FilesystemMonitorSelector`, which pick a provider from the requested mode and path kind: explicit modes must be served exactly, and automatic selection prefers USN then ReadDirectoryChangesW then polling for local paths, and skips USN for network (UNC) paths.
+- Added `MonitorTarget` (a provider-neutral watch description with `MonitorTarget.ForWatch`) and `MonitorPathClassifier` for local vs UNC classification.
+- Added the raw-event ingestion surface: `RawFilesystemChange`, `IRawFilesystemEventSink`, the `RawFilesystemEventAdapter`, and `DurableRawFilesystemEventSink`, which normalizes raw provider changes into the durable raw-event queue so notification handlers only enqueue and report continuity.
+- Added continuity and health contracts: `MonitorContinuityStatus`, `MonitorContinuityReport`, `MonitorSessionState`, `MonitorHealthSnapshot`, `IMonitorContinuityReporter`, and the placeholder `NoOpMonitorContinuityReporter`.
+- Added `MonitorProviderNotFoundException` for selection failures.
+- Wired the monitoring selector, raw-event sink, and continuity reporter into the Agent host so future providers depend only on the public contracts.
+- Added Application tests for path classification, provider selection (explicit, automatic local/UNC, fallback, and no-provider failures), durable-sink adaptation and continuity forwarding, and the session lifecycle including cancellation and continuity-failure propagation.
+- Added the polling monitor provider (`PollingFilesystemMonitor`) — the first concrete `IFilesystemMonitor`, a deterministic fallback that works on any path kind so the full pipeline can be exercised before Windows-native providers exist.
+- Added the directory snapshot model (`DirectorySnapshot`, `DirectorySnapshotEntry`) with a format version, a pure snapshot diff engine (`DirectorySnapshotDiffer`) that detects create/modify/delete and conservatively infers file renames, and `PollingMonitorOptions` for interval, recursion, and a bounded scan cap.
+- Added durable snapshot persistence: `IDirectorySnapshotStore` with a `DirectorySnapshotLoad` result that distinguishes a cold start (not found) from lost state (incompatible), a SQLite implementation (`SqlitePollingSnapshotStore`), and a `monitoring_snapshots` schema migration (local database schema version 2).
+- Added the polling cycle engine (`PollingScanCycle`) and its session wrapper (`PollingFilesystemMonitorSession`) with a bounded, cancellable directory scan; a missing prior snapshot establishes a baseline, while an incompatible snapshot rebuilds the baseline and reports lost continuity so reconciliation runs rather than silently succeeding.
+- Registered the polling provider, snapshot store, and options in the Agent host so automatic selection can use polling.
+- Added tests using temporary directories covering create/modify/delete detection, checkpoint preservation across a simulated restart, incompatible-snapshot reconciliation, missing-root and bounded-scan degraded continuity, snapshot store round-trip/overwrite/clear/incompatibility, and the polling session lifecycle.
