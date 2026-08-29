@@ -9,6 +9,7 @@ using Labrydor.Infrastructure.Events;
 using Labrydor.Infrastructure.Monitoring.Polling;
 using Labrydor.Infrastructure.Persistence;
 using Labrydor.Infrastructure.Time;
+using Labrydor.Platform.Windows.Monitoring.ReadDirectoryChanges;
 using Labrydor.Platform.Windows.Monitoring.Usn;
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -26,9 +27,9 @@ builder.Services.AddSingleton<LabrydorRuntimeInfo>();
 builder.Services.AddSingleton<IFilesystemEventHandler, NoOpFilesystemEventHandler>();
 builder.Services.AddSingleton<FilesystemEventQueueProcessor>();
 
-// Monitoring provider abstraction plus the local Windows USN provider and deterministic
-// polling fallback. ReadDirectoryChangesW registers in a later stage; automatic selection
-// already prefers USN, then ReadDirectoryChangesW, then polling for local paths.
+// Monitoring provider abstraction plus the local Windows native providers and deterministic
+// polling fallback. Automatic selection prefers USN, then ReadDirectoryChangesW, then polling
+// for local paths, and skips USN for UNC paths.
 builder.Services.AddSingleton<IMonitorContinuityReporter, NoOpMonitorContinuityReporter>();
 builder.Services.AddSingleton<IRawFilesystemEventSink, DurableRawFilesystemEventSink>();
 builder.Services.AddSingleton<IFilesystemMonitorSelector, FilesystemMonitorSelector>();
@@ -36,6 +37,9 @@ builder.Services.AddSingleton<ICheckpointStore>(_ => new SqliteCheckpointStore(R
 builder.Services.AddSingleton(new UsnJournalMonitorOptions());
 builder.Services.AddSingleton<IUsnJournalReader, WindowsUsnJournalReader>();
 builder.Services.AddSingleton<IFilesystemMonitor, UsnJournalFilesystemMonitor>();
+builder.Services.AddSingleton(new ReadDirectoryChangesMonitorOptions());
+builder.Services.AddSingleton<IReadDirectoryChangesReaderFactory, WindowsReadDirectoryChangesReaderFactory>();
+builder.Services.AddSingleton<IFilesystemMonitor, ReadDirectoryChangesFilesystemMonitor>();
 builder.Services.AddSingleton(new PollingMonitorOptions());
 builder.Services.AddSingleton<IDirectorySnapshotStore>(_ => new SqlitePollingSnapshotStore(ResolveDatabasePath()));
 builder.Services.AddSingleton<IFilesystemMonitor, PollingFilesystemMonitor>();

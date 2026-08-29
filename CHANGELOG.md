@@ -4,6 +4,16 @@ All notable changes to Labrydor core are documented in this file.
 
 This changelog follows the spirit of Keep a Changelog, but each dated section is treated as a release instead of using an Unreleased section.
 
+## 2026-08-29
+
+### Added
+
+- Added the `ReadDirectoryChangesW` monitoring provider in `Labrydor.Platform.Windows` for Windows local and UNC/SMB paths.
+- Added native directory notification reading with a 64 KB-safe buffer cap for network watches, `FILE_NOTIFY_INFORMATION` parsing, rename old/new pair coalescing, and provider-neutral raw filesystem event translation.
+- Added continuity handling so buffer overflows and `ERROR_NOTIFY_ENUM_DIR` report lost continuity for reconciliation, while unavailable paths and network interruptions report degraded continuity.
+- Registered the ReadDirectoryChangesW provider in the Agent host between USN and polling so automatic local monitoring prefers USN then ReadDirectoryChangesW then polling, and UNC monitoring prefers ReadDirectoryChangesW then polling.
+- Added deterministic ReadDirectoryChangesW tests for event translation, rename pairing, buffer overflow/lost continuity, network interruption/degraded continuity, provider selection support, an opt-in native local smoke test gated by `LABRYDOR_RUN_RDCW_INTEGRATION=1`, and an opt-in UNC smoke harness gated by `LABRYDOR_RUN_RDCW_UNC_INTEGRATION=1` plus `LABRYDOR_RDCW_UNC_PATH`.
+
 ## 2026-08-28
 
 ### Added
