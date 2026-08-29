@@ -49,4 +49,34 @@ public sealed class Watch
     {
         State = WatchState.Reconciling;
     }
+
+    /// <summary>
+    /// Marks the watch healthy after reconciliation has completed. A watch can only become healthy
+    /// out of reconciliation, so continuity loss cannot be cleared without reconciling first.
+    /// </summary>
+    public void MarkReconciled()
+    {
+        if (State != WatchState.Reconciling)
+        {
+            throw new DomainValidationException(
+                $"A watch can only be marked reconciled from the {nameof(WatchState.Reconciling)} state, but it is {State}.");
+        }
+
+        State = WatchState.Healthy;
+    }
+
+    /// <summary>
+    /// Records that reconciliation could not complete. The watch stays unhealthy (failed) rather than
+    /// resuming normal processing against an unverified filesystem state.
+    /// </summary>
+    public void MarkReconciliationFailed()
+    {
+        if (State != WatchState.Reconciling)
+        {
+            throw new DomainValidationException(
+                $"A watch can only fail reconciliation from the {nameof(WatchState.Reconciling)} state, but it is {State}.");
+        }
+
+        State = WatchState.Failed;
+    }
 }

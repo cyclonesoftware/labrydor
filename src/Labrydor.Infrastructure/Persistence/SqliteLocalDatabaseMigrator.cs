@@ -5,7 +5,7 @@ namespace Labrydor.Infrastructure.Persistence;
 
 public sealed class SqliteLocalDatabaseMigrator : ILocalDatabaseMigrator
 {
-    public const int LatestSchemaVersion = 2;
+    public const int LatestSchemaVersion = 3;
 
     private readonly string _databasePath;
 
@@ -56,6 +56,11 @@ public sealed class SqliteLocalDatabaseMigrator : ILocalDatabaseMigrator
             if (!appliedVersions.Contains(2))
             {
                 await ApplyMigration0002Async(connection, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (!appliedVersions.Contains(3))
+            {
+                await ApplyMigration0003Async(connection, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (SqliteException exception)
@@ -279,6 +284,54 @@ public sealed class SqliteLocalDatabaseMigrator : ILocalDatabaseMigrator
             VALUES ($version, $appliedAtUtc);
             """;
         versionCommand.Parameters.AddWithValue("$version", 2);
+        versionCommand.Parameters.AddWithValue("$appliedAtUtc", SqliteLocalDatabase.FormatDateTime(DateTimeOffset.UtcNow));
+        await versionCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task ApplyMigration0003Async(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using SqliteTransaction transaction = connection.BeginTransaction();
+
+        await ExecuteNonQueryAsync(
+            connection,
+            transaction,
+            """
+            CREATE TABLE IF NOT EXISTS watch_reconciliation_state (
+                watch_id TEXT PRIMARY KEY,
+                status INTEGER NOT NULL,
+                reason TEXT NULL,
+                provider TEXT NULL,
+                requested_at_utc TEXT NOT NULL,
+                started_at_utc TEXT NULL,
+                completed_at_utc TEXT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_watch_reconciliation_state_status
+            ON watch_reconciliation_state(status);
+
+            CREATE TABLE IF NOT EXISTS reconciliation_inventory (
+                watch_id TEXT PRIMARY KEY,
+                format_version INTEGER NOT NULL,
+                captured_at_utc TEXT NOT NULL,
+                entries_json TEXT NOT NULL
+            );
+            """,
+            cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand versionCommand = connection.CreateCommand();
+        versionCommand.Transaction = transaction;
+        versionCommand.CommandText =
+            """
+            INSERT INTO schema_migrations (version, applied_at_utc)
+            VALUES ($version, $appliedAtUtc);
+            """;
+        versionCommand.Parameters.AddWithValue("$version", 3);
         versionCommand.Parameters.AddWithValue("$appliedAtUtc", SqliteLocalDatabase.FormatDateTime(DateTimeOffset.UtcNow));
         await versionCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 

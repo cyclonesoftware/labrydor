@@ -37,6 +37,32 @@ public sealed class SqliteLocalDatabaseMigratorTests : IDisposable
     }
 
     [Fact]
+    public async Task MigrateAsyncAppliesReconciliationSchema()
+    {
+        SqliteLocalDatabaseMigrator migrator = new(_databasePath);
+
+        await migrator.MigrateAsync(CancellationToken.None);
+
+        await using SqliteConnection connection = new($"Data Source={_databasePath}");
+        await connection.OpenAsync();
+
+        int version = await ReadSingleIntAsync(
+            connection,
+            "SELECT version FROM schema_migrations WHERE version = 3;");
+        int stateTable = await ReadSingleIntAsync(
+            connection,
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'watch_reconciliation_state';");
+        int inventoryTable = await ReadSingleIntAsync(
+            connection,
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'reconciliation_inventory';");
+
+        Assert.Equal(3, version);
+        Assert.Equal(1, stateTable);
+        Assert.Equal(1, inventoryTable);
+        Assert.Equal(3, SqliteLocalDatabaseMigrator.LatestSchemaVersion);
+    }
+
+    [Fact]
     public async Task MigrateAsyncFailsWhenDatabaseHasFutureSchemaVersion()
     {
         await using SqliteConnection connection = new($"Data Source={_databasePath}");
