@@ -4,6 +4,15 @@ All notable changes to Labrydor core are documented in this file.
 
 This changelog follows the spirit of Keep a Changelog, but each dated section is treated as a release instead of using an Unreleased section.
 
+## 2026-08-28
+
+### Added
+
+- Added `Labrydor.Platform.Windows` as the public Windows platform boundary for native filesystem monitoring integrations.
+- Added the USN Change Journal monitoring provider with Windows interop for querying and reading the journal, NTFS/ReFS local-volume gating, durable checkpoint persistence through the existing checkpoint store, restart replay from the saved USN, and journal identity/wrap loss detection that reports lost continuity for reconciliation.
+- Added USN event translation into provider-neutral raw filesystem changes and Agent host registration so automatic local monitoring can select USN before the polling fallback.
+- Added deterministic USN tests for baseline checkpointing, restart replay, journal identity change, journal wrap/loss detection, provider UNC rejection, and an opt-in Windows journal smoke test gated by `LABRYDOR_RUN_USN_INTEGRATION=1`.
+
 ## 2026-08-27
 
 ### Added

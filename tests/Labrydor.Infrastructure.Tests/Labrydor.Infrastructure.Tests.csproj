@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Labrydor.Infrastructure\Labrydor.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Labrydor.Platform.Windows\Labrydor.Platform.Windows.csproj" />
     <ProjectReference Include="..\..\src\Labrydor.Application\Labrydor.Application.csproj" />
     <ProjectReference Include="..\..\src\Labrydor.Domain\Labrydor.Domain.csproj" />
   </ItemGroup>
