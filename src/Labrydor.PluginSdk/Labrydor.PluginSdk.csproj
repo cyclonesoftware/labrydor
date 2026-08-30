@@ -1,0 +1,12 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- The public extension SDK is intentionally standalone: it references no other Labrydor project so
+         community extensions and future Enterprise modules can depend on the contracts without pulling
+         in core runtime, infrastructure, or host internals. -->
+  </PropertyGroup>
+
+</Project>

@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="9.0.19" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="9.0.19" />
   </ItemGroup>
 
   <ItemGroup>
@@ -16,5 +17,6 @@
     <ProjectReference Include="..\Labrydor.Infrastructure\Labrydor.Infrastructure.csproj" />
     <ProjectReference Include="..\Labrydor.Platform.Windows\Labrydor.Platform.Windows.csproj" />
     <ProjectReference Include="..\Labrydor.Domain\Labrydor.Domain.csproj" />
+    <ProjectReference Include="..\Labrydor.PluginSdk\Labrydor.PluginSdk.csproj" />
   </ItemGroup>
 </Project>

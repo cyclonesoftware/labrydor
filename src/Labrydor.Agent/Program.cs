@@ -39,8 +39,20 @@ string ResolveDatabasePath()
         : Path.Combine(AppContext.BaseDirectory, configuredPath);
 }
 
+// Run as a Windows Service when launched by the Service Control Manager. This is a no-op when the
+// Agent is run interactively or on a non-Windows host, so the same build serves both. Running as a
+// service also routes lifetime logging to the Windows Event Log.
+builder.Services.AddWindowsService(options => options.ServiceName = "LabrydorAgent");
+
 builder.Services.AddSingleton<IClock, SystemClock>();
 builder.Services.AddSingleton<LabrydorRuntimeInfo>();
+
+// Public extension catalogs. These reflect whichever plugin providers are registered with the host; with
+// none installed, every capability reports as missing without any license logic. Community or Enterprise
+// extensions consume the PluginSdk contracts and register providers, and the catalog updates automatically.
+builder.Services.AddSingleton<Labrydor.PluginSdk.Catalog.ICapabilityCatalog, Labrydor.PluginSdk.Catalog.LocalCapabilityCatalog>();
+builder.Services.AddSingleton<Labrydor.PluginSdk.Catalog.IExtensionCatalog, Labrydor.PluginSdk.Catalog.LocalExtensionCatalog>();
+
 builder.Services.AddSingleton(new EventCorrelationOptions());
 builder.Services.AddSingleton(new FileReadinessOptions());
 builder.Services.AddSingleton<ILogicalFilesystemEventStore>(_ =>
