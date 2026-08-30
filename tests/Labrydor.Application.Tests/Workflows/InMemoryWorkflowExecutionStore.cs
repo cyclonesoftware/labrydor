@@ -42,6 +42,12 @@ internal sealed class InMemoryWorkflowExecutionStore : IWorkflowExecutionStore
         CancellationToken cancellationToken)
         => Task.FromResult(Workflows.Values.Any(execution => execution.LogicalEventId == logicalEventId));
 
+    public Task<IReadOnlyList<WorkflowExecutionState>> GetRecentWorkflowExecutionsAsync(
+        int limit,
+        CancellationToken cancellationToken)
+        => Task.FromResult<IReadOnlyList<WorkflowExecutionState>>(
+            Workflows.Values.OrderByDescending(execution => execution.UpdatedAtUtc).Take(limit).ToList());
+
     public Task UpsertActionExecutionAsync(ActionExecutionState execution, CancellationToken cancellationToken)
     {
         Actions[execution.Id] = execution;

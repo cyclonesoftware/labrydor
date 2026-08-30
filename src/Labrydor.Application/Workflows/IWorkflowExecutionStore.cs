@@ -26,6 +26,11 @@ public interface IWorkflowExecutionStore
         LogicalFilesystemEventId logicalEventId,
         CancellationToken cancellationToken);
 
+    /// <summary>Returns the most recently updated workflow executions, newest first, for local history.</summary>
+    Task<IReadOnlyList<WorkflowExecutionState>> GetRecentWorkflowExecutionsAsync(
+        int limit,
+        CancellationToken cancellationToken);
+
     Task UpsertActionExecutionAsync(
         ActionExecutionState execution,
         CancellationToken cancellationToken);

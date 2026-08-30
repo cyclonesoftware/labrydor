@@ -167,6 +167,51 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
         return executions;
     }
 
+    public async Task<IReadOnlyList<WorkflowExecutionState>> GetRecentWorkflowExecutionsAsync(
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        if (limit <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(limit), limit, "Limit must be greater than zero.");
+        }
+
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText =
+            """
+            SELECT
+                id,
+                workflow_id,
+                watch_id,
+                logical_event_id,
+                status,
+                created_at_utc,
+                updated_at_utc,
+                started_at_utc,
+                completed_at_utc,
+                retry_count,
+                next_retry_at_utc,
+                last_error
+            FROM workflow_executions
+            ORDER BY updated_at_utc DESC, id
+            LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$limit", limit);
+
+        List<WorkflowExecutionState> executions = new();
+
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            executions.Add(ReadWorkflowExecution(reader));
+        }
+
+        return executions;
+    }
+
     public async Task<bool> ExistsForLogicalEventAsync(
         LogicalFilesystemEventId logicalEventId,
         CancellationToken cancellationToken)

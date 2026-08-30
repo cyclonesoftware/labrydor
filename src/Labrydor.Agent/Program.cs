@@ -6,6 +6,7 @@ using Labrydor.Application.Monitoring.Polling;
 using Labrydor.Application.Persistence;
 using Labrydor.Application.Reconciliation;
 using Labrydor.Application.Runtime;
+using Labrydor.Application.Security;
 using Labrydor.Application.Time;
 using Labrydor.Application.Watches.Filtering;
 using Labrydor.Application.Workflows;
@@ -15,9 +16,11 @@ using Labrydor.Infrastructure.Events;
 using Labrydor.Infrastructure.Monitoring.Polling;
 using Labrydor.Infrastructure.Persistence;
 using Labrydor.Infrastructure.Reconciliation;
+using Labrydor.Infrastructure.Security;
 using Labrydor.Infrastructure.Time;
 using Labrydor.Infrastructure.Workflows;
 using Labrydor.Infrastructure.Workflows.Actions;
+using Labrydor.Infrastructure.Workflows.Actions.Network;
 using Labrydor.Platform.Windows.Monitoring.ReadDirectoryChanges;
 using Labrydor.Platform.Windows.Monitoring.Usn;
 
@@ -63,6 +66,35 @@ builder.Services.AddSingleton<IWorkflowActionExecutor, ExtractZipActionExecutor>
 builder.Services.AddSingleton<IWorkflowActionExecutor, ExecuteProcessActionExecutor>();
 builder.Services.AddSingleton<IWorkflowActionExecutor, ExecutePowerShellActionExecutor>();
 builder.Services.AddSingleton<IWorkflowActionExecutor, ExecuteCommandActionExecutor>();
+
+// Local secret store (values encrypted at rest with Windows DPAPI) and audit trail, backing both the
+// network actions' credential references and the Local Controller's security operations.
+builder.Services.AddSingleton<IAuditEventStore>(_ => new SqliteAuditEventStore(ResolveDatabasePath()));
+builder.Services.AddSingleton<ISecretStore>(_ =>
+{
+    if (OperatingSystem.IsWindows())
+    {
+        return new DpapiSecretStore(ResolveDatabasePath());
+    }
+
+    throw new PlatformNotSupportedException("The local secret store requires Windows DPAPI.");
+});
+
+// Network-facing actions. HTTP enforces allowed schemes and an SSRF guard (private targets are opt-in),
+// never auto-follows redirects, and resolves credentials from secret references; email and SFTP resolve
+// credentials from secrets and never log them. SFTP has no bundled transport (deferred) and reports so.
+builder.Services.AddSingleton<IHostAddressResolver, DnsHostAddressResolver>();
+builder.Services.AddSingleton<HttpMessageHandler>(_ => new SocketsHttpHandler { AllowAutoRedirect = false });
+builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+builder.Services.AddSingleton<IStructuredLogSink, LoggerStructuredLogSink>();
+builder.Services.AddSingleton<IWorkflowActionExecutor, HttpRequestActionExecutor>();
+builder.Services.AddSingleton<IWorkflowActionExecutor, SendEmailActionExecutor>();
+builder.Services.AddSingleton<IWorkflowActionExecutor, WriteStructuredLogActionExecutor>();
+builder.Services.AddSingleton<IWorkflowActionExecutor>(serviceProvider =>
+    new SftpTransferActionExecutor(
+        serviceProvider.GetRequiredService<ISecretStore>(),
+        serviceProvider.GetService<ISftpTransferClient>()));
+
 builder.Services.AddSingleton<WorkflowActionExecutorRegistry>();
 builder.Services.AddSingleton<IWorkflowExecutionStore>(_ =>
     new SqliteWorkflowExecutionStore(ResolveDatabasePath()));

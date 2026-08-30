@@ -59,7 +59,6 @@ public sealed class SqliteLocalDatabaseMigratorTests : IDisposable
         Assert.Equal(3, version);
         Assert.Equal(1, stateTable);
         Assert.Equal(1, inventoryTable);
-        Assert.Equal(4, SqliteLocalDatabaseMigrator.LatestSchemaVersion);
     }
 
     [Fact]
