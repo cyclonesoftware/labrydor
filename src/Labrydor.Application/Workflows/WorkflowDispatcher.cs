@@ -1,9 +1,12 @@
 using Labrydor.Application.Configuration;
 using Labrydor.Application.Events;
+using Labrydor.Application.Observability;
 using Labrydor.Application.Time;
 using Labrydor.Application.Watches.Filtering;
 using Labrydor.Domain.Configuration;
 using Labrydor.Domain.Watches;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Labrydor.Application.Workflows;
 
@@ -22,6 +25,7 @@ public sealed class WorkflowDispatcher
     private readonly IWatchFilterEvaluator _filterEvaluator;
     private readonly IClock _clock;
     private readonly WorkflowSchedulerOptions _options;
+    private readonly ILogger<WorkflowDispatcher> _logger;
 
     public WorkflowDispatcher(
         ILogicalFilesystemEventStore logicalEventStore,
@@ -29,7 +33,8 @@ public sealed class WorkflowDispatcher
         IEffectiveConfigurationReader configurationReader,
         IWatchFilterEvaluator filterEvaluator,
         IClock clock,
-        WorkflowSchedulerOptions options)
+        WorkflowSchedulerOptions options,
+        ILogger<WorkflowDispatcher>? logger = null)
     {
         _logicalEventStore = logicalEventStore ?? throw new ArgumentNullException(nameof(logicalEventStore));
         _workflowExecutionStore = workflowExecutionStore ?? throw new ArgumentNullException(nameof(workflowExecutionStore));
@@ -37,6 +42,7 @@ public sealed class WorkflowDispatcher
         _filterEvaluator = filterEvaluator ?? throw new ArgumentNullException(nameof(filterEvaluator));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _logger = logger ?? NullLogger<WorkflowDispatcher>.Instance;
     }
 
     public async Task<WorkflowDispatchResult> DispatchDueAsync(CancellationToken cancellationToken)
@@ -62,6 +68,7 @@ public sealed class WorkflowDispatcher
         foreach (LogicalFilesystemEvent logicalEvent in ready)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            using IDisposable? scope = _logger.BeginScope(CorrelationScope.ForLogicalEvent(logicalEvent));
 
             WatchDefinition? watch = configuration.Watches
                 .FirstOrDefault(candidate => candidate.Id == logicalEvent.WatchId);
@@ -128,15 +135,22 @@ public sealed class WorkflowDispatcher
                 continue;
             }
 
-            await CreateExecutionAsync(workflow, watch.Id, logicalEvent, cancellationToken).ConfigureAwait(false);
+            WorkflowExecutionId executionId = await CreateExecutionAsync(workflow, watch.Id, logicalEvent, cancellationToken).ConfigureAwait(false);
             await _logicalEventStore.MarkDispatchedAsync(logicalEvent.Id, cancellationToken).ConfigureAwait(false);
             dispatched++;
+            _logger.LogInformation(
+                "Dispatched logical event {LogicalEventId} (correlation {CorrelationId}) to workflow execution {WorkflowExecutionId} for watch {WatchId} path {Path}",
+                logicalEvent.Id,
+                logicalEvent.CorrelationId,
+                executionId,
+                logicalEvent.WatchId,
+                logicalEvent.Path);
         }
 
         return new WorkflowDispatchResult(ready.Count, dispatched, filtered, skipped, failed);
     }
 
-    private async Task CreateExecutionAsync(
+    private async Task<WorkflowExecutionId> CreateExecutionAsync(
         WorkflowDefinition workflow,
         WatchId watchId,
         LogicalFilesystemEvent logicalEvent,
@@ -179,5 +193,7 @@ public sealed class WorkflowDispatcher
 
             await _workflowExecutionStore.UpsertActionExecutionAsync(actionExecution, cancellationToken).ConfigureAwait(false);
         }
+
+        return executionId;
     }
 }

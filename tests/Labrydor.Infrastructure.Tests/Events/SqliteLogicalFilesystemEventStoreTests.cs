@@ -113,6 +113,38 @@ public sealed class SqliteLogicalFilesystemEventStoreTests : IDisposable
         Assert.Equal(due.Id, candidate.Id);
     }
 
+    [Fact]
+    public async Task GetBySourceRawEventIdFindsTheLogicalEvent()
+    {
+        SqliteLocalDatabaseMigrator migrator = new(_databasePath);
+        await migrator.MigrateAsync(CancellationToken.None);
+
+        WatchId watchId = WatchId.New();
+        FilesystemEventId rawEventId = await InsertRawEventAsync(watchId);
+        LogicalFilesystemEvent logicalEvent = new(
+            LogicalFilesystemEventId.New(),
+            rawEventId,
+            watchId,
+            FilesystemEventKind.FileCreated,
+            @"C:\Incoming\order.csv",
+            null,
+            new DateTimeOffset(2026, 8, 30, 16, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 8, 30, 16, 0, 5, TimeSpan.Zero),
+            LogicalFilesystemEventStatus.Ready,
+            @"C:\INCOMING\ORDER.CSV",
+            "correlation-history");
+
+        SqliteLogicalFilesystemEventStore store = new(_databasePath);
+        await store.UpsertAsync(logicalEvent, CancellationToken.None);
+        await store.AddSourceRawEventAsync(logicalEvent.Id, rawEventId, logicalEvent.ObservedAtUtc, CancellationToken.None);
+
+        LogicalFilesystemEvent? found = await store.GetBySourceRawEventIdAsync(rawEventId, CancellationToken.None);
+        IReadOnlyList<LogicalFilesystemEvent> recent = await store.GetRecentAsync(10, CancellationToken.None);
+
+        Assert.Equal(logicalEvent.Id, found!.Id);
+        Assert.Equal(logicalEvent.Id, Assert.Single(recent).Id);
+    }
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();

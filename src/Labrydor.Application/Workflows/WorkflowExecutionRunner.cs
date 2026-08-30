@@ -1,8 +1,12 @@
 using Labrydor.Application.Configuration;
 using Labrydor.Application.Events;
+using Labrydor.Application.Observability;
+using Labrydor.Application.Snmp;
 using Labrydor.Application.Time;
 using Labrydor.Application.Workflows.Actions;
 using Labrydor.Domain.Configuration;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Labrydor.Application.Workflows;
 
@@ -21,6 +25,8 @@ public sealed class WorkflowExecutionRunner
     private readonly KeyedConcurrencyLimiter _actionLimiter;
     private readonly IClock _clock;
     private readonly WorkflowSchedulerOptions _options;
+    private readonly ILogger<WorkflowExecutionRunner> _logger;
+    private readonly ISnmpTrapSender _trapSender;
 
     public WorkflowExecutionRunner(
         IWorkflowExecutionStore executionStore,
@@ -29,7 +35,9 @@ public sealed class WorkflowExecutionRunner
         WorkflowActionExecutorRegistry executorRegistry,
         KeyedConcurrencyLimiter actionLimiter,
         IClock clock,
-        WorkflowSchedulerOptions options)
+        WorkflowSchedulerOptions options,
+        ILogger<WorkflowExecutionRunner>? logger = null,
+        ISnmpTrapSender? trapSender = null)
     {
         _executionStore = executionStore ?? throw new ArgumentNullException(nameof(executionStore));
         _logicalEventStore = logicalEventStore ?? throw new ArgumentNullException(nameof(logicalEventStore));
@@ -38,6 +46,8 @@ public sealed class WorkflowExecutionRunner
         _actionLimiter = actionLimiter ?? throw new ArgumentNullException(nameof(actionLimiter));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _logger = logger ?? NullLogger<WorkflowExecutionRunner>.Instance;
+        _trapSender = trapSender ?? new NoOpSnmpTrapSender();
     }
 
     public async Task<WorkflowRunResult> RunDueAsync(CancellationToken cancellationToken)
@@ -119,6 +129,16 @@ public sealed class WorkflowExecutionRunner
             return RunStepOutcome.Failed;
         }
 
+        using IDisposable? executionScope = _logger.BeginScope(CorrelationScope.ForWorkflow(execution, trigger));
+        _logger.LogInformation(
+            "Running workflow execution {WorkflowExecutionId} for workflow {WorkflowId} watch {WatchId} logical event {LogicalEventId} (correlation {CorrelationId}) path {Path}",
+            execution.Id,
+            execution.WorkflowId,
+            execution.WatchId,
+            execution.LogicalEventId,
+            trigger.CorrelationId,
+            trigger.Path);
+
         await MarkExecutionRunningAsync(execution, cancellationToken).ConfigureAwait(false);
 
         IReadOnlyList<ActionExecutionState> actionStates = await _executionStore
@@ -150,11 +170,27 @@ public sealed class WorkflowExecutionRunner
                 trigger,
                 attempt);
 
+            using IDisposable? actionScope = _logger.BeginScope(CorrelationScope.ForAction(context, state.Id));
+            _logger.LogInformation(
+                "Executing action {ActionId} ({ActionKind}) attempt {Attempt} for workflow execution {WorkflowExecutionId} logical event {LogicalEventId} path {Path}",
+                context.Action.Id,
+                context.Action.Kind,
+                attempt,
+                context.ExecutionId,
+                context.TriggerEvent.Id,
+                context.TriggerEvent.Path);
+
             WorkflowActionResult result = await ExecuteActionAsync(state, context, cancellationToken).ConfigureAwait(false);
             DateTimeOffset now = _clock.UtcNow;
 
             if (result.IsSuccess)
             {
+                _logger.LogInformation(
+                    "Action {ActionId} succeeded with {ResultCode} for workflow execution {WorkflowExecutionId} logical event {LogicalEventId}",
+                    context.Action.Id,
+                    result.ResultCode,
+                    context.ExecutionId,
+                    context.TriggerEvent.Id);
                 await UpsertActionAsync(state, ExecutionStatus.Succeeded, attempt, now, null, result, cancellationToken).ConfigureAwait(false);
                 continue;
             }
@@ -170,11 +206,26 @@ public sealed class WorkflowExecutionRunner
                 return RunStepOutcome.WaitingForRetry;
             }
 
+            string failure = DescribeFailure(actionDefinition, result);
+            _logger.LogWarning(
+                "Action {ActionId} failed with {ResultCode} for workflow execution {WorkflowExecutionId} logical event {LogicalEventId} path {Path}: {Error}",
+                context.Action.Id,
+                result.ResultCode,
+                context.ExecutionId,
+                context.TriggerEvent.Id,
+                context.TriggerEvent.Path,
+                result.Message);
             await UpsertActionAsync(state, ExecutionStatus.Failed, attempt, now, null, result, cancellationToken).ConfigureAwait(false);
-            await UpsertExecutionAsync(execution, ExecutionStatus.Failed, execution.RetryCount, nextRetryAtUtc: null, completedAtUtc: now, DescribeFailure(actionDefinition, result), cancellationToken).ConfigureAwait(false);
+            await UpsertExecutionAsync(execution, ExecutionStatus.Failed, execution.RetryCount, nextRetryAtUtc: null, completedAtUtc: now, failure, cancellationToken).ConfigureAwait(false);
+            await TrySendFailureTrapsAsync(context, failure, cancellationToken).ConfigureAwait(false);
             return RunStepOutcome.Failed;
         }
 
+        _logger.LogInformation(
+            "Workflow execution {WorkflowExecutionId} succeeded for logical event {LogicalEventId} (correlation {CorrelationId})",
+            execution.Id,
+            execution.LogicalEventId,
+            trigger.CorrelationId);
         await UpsertExecutionAsync(execution, ExecutionStatus.Succeeded, execution.RetryCount, nextRetryAtUtc: null, completedAtUtc: _clock.UtcNow, lastError: null, cancellationToken).ConfigureAwait(false);
         return RunStepOutcome.Succeeded;
     }
@@ -290,6 +341,40 @@ public sealed class WorkflowExecutionRunner
                 Error = result is { IsSuccess: false } ? result.Message ?? result.ResultCode : (status == ExecutionStatus.Succeeded ? null : state.Error)
             },
             cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task TrySendFailureTrapsAsync(
+        WorkflowActionContext context,
+        string error,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            string nodeName = Environment.MachineName;
+            await _trapSender
+                .SendAsync(LabrydorTrapFactory.ActionFailed(nodeName, context, error), cancellationToken)
+                .ConfigureAwait(false);
+            await _trapSender
+                .SendAsync(
+                    LabrydorTrapFactory.WorkflowFailed(
+                        nodeName,
+                        context.WatchId.ToString(),
+                        context.WorkflowId.ToString(),
+                        context.Action.Id.ToString(),
+                        context.TriggerEvent.Path,
+                        error,
+                        context.TriggerEvent.CorrelationId),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogWarning(
+                exception,
+                "Failed to send SNMP failure trap for workflow execution {WorkflowExecutionId} action {ActionId}",
+                context.ExecutionId,
+                context.Action.Id);
+        }
     }
 
     private static string DescribeFailure(WorkflowActionDefinition action, WorkflowActionResult result)

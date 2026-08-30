@@ -1,6 +1,7 @@
 using Labrydor.Application.Events;
 using Labrydor.Application.Reconciliation;
 using Labrydor.Application.Runtime;
+using Labrydor.Application.Snmp;
 using Labrydor.Application.Workflows;
 using Labrydor.Domain.Nodes;
 
@@ -15,6 +16,7 @@ public sealed class Worker : BackgroundService
     private readonly WorkflowDispatcher _workflowDispatcher;
     private readonly WorkflowExecutionRunner _workflowRunner;
     private readonly WatchReconciliationCoordinator _reconciliationCoordinator;
+    private readonly HealthTrapPublisher _healthTrapPublisher;
     private readonly LabrydorRuntimeInfo _runtimeInfo;
     private readonly int _batchSize;
     private readonly int _readinessBatchSize;
@@ -28,6 +30,7 @@ public sealed class Worker : BackgroundService
         WorkflowDispatcher workflowDispatcher,
         WorkflowExecutionRunner workflowRunner,
         WatchReconciliationCoordinator reconciliationCoordinator,
+        HealthTrapPublisher healthTrapPublisher,
         EventCorrelationOptions eventCorrelationOptions,
         IConfiguration configuration,
         LabrydorRuntimeInfo runtimeInfo)
@@ -39,6 +42,7 @@ public sealed class Worker : BackgroundService
         _workflowDispatcher = workflowDispatcher;
         _workflowRunner = workflowRunner;
         _reconciliationCoordinator = reconciliationCoordinator;
+        _healthTrapPublisher = healthTrapPublisher;
         _runtimeInfo = runtimeInfo;
         _batchSize = ReadPositiveInt(configuration, "QueueProcessing:BatchSize", 25);
         _readinessBatchSize = eventCorrelationOptions.ReadinessBatchSize;
@@ -107,6 +111,8 @@ public sealed class Worker : BackgroundService
             await RunWorkflowsAsync(stoppingToken).ConfigureAwait(false);
 
             await RunReconciliationAsync(stoppingToken).ConfigureAwait(false);
+
+            await _healthTrapPublisher.PublishIfChangedAsync(stoppingToken).ConfigureAwait(false);
 
             _logger.LogDebug(
                 "Labrydor Agent heartbeat for node {NodeName} at {ObservedAtUtc}",

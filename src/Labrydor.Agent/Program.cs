@@ -1,22 +1,27 @@
 using Labrydor.Agent;
 using Labrydor.Application.Configuration;
 using Labrydor.Application.Events;
+using Labrydor.Application.Health;
+using Labrydor.Application.LocalControl;
 using Labrydor.Application.Monitoring;
 using Labrydor.Application.Monitoring.Polling;
 using Labrydor.Application.Persistence;
 using Labrydor.Application.Reconciliation;
 using Labrydor.Application.Runtime;
 using Labrydor.Application.Security;
+using Labrydor.Application.Snmp;
 using Labrydor.Application.Time;
 using Labrydor.Application.Watches.Filtering;
 using Labrydor.Application.Workflows;
 using Labrydor.Application.Workflows.Actions;
 using Labrydor.Domain.Configuration;
 using Labrydor.Infrastructure.Events;
+using Labrydor.Infrastructure.LocalControl;
 using Labrydor.Infrastructure.Monitoring.Polling;
 using Labrydor.Infrastructure.Persistence;
 using Labrydor.Infrastructure.Reconciliation;
 using Labrydor.Infrastructure.Security;
+using Labrydor.Infrastructure.Snmp;
 using Labrydor.Infrastructure.Time;
 using Labrydor.Infrastructure.Workflows;
 using Labrydor.Infrastructure.Workflows.Actions;
@@ -82,7 +87,7 @@ builder.Services.AddSingleton<ISecretStore>(_ =>
 
 // Network-facing actions. HTTP enforces allowed schemes and an SSRF guard (private targets are opt-in),
 // never auto-follows redirects, and resolves credentials from secret references; email and SFTP resolve
-// credentials from secrets and never log them. SFTP has no bundled transport (deferred) and reports so.
+// credentials from secrets and never log them.
 builder.Services.AddSingleton<IHostAddressResolver, DnsHostAddressResolver>();
 builder.Services.AddSingleton<HttpMessageHandler>(_ => new SocketsHttpHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
@@ -95,6 +100,7 @@ builder.Services.AddSingleton<IWorkflowActionExecutor>(serviceProvider =>
     new SftpTransferActionExecutor(
         serviceProvider.GetRequiredService<ISecretStore>(),
         serviceProvider.GetService<ISftpTransferClient>()));
+builder.Services.AddSingleton<IWorkflowActionExecutor, SendSnmpTrapActionExecutor>();
 
 builder.Services.AddSingleton<WorkflowActionExecutorRegistry>();
 builder.Services.AddSingleton<IWorkflowExecutionStore>(_ =>
@@ -143,7 +149,73 @@ builder.Services.AddSingleton<IFilesystemEventStore>(serviceProvider =>
     IClock clock = serviceProvider.GetRequiredService<IClock>();
     return new SqliteFilesystemEventStore(ResolveDatabasePath(), clock);
 });
+builder.Services.AddSingleton<IWatchControlStore>(_ => new SqliteWatchControlStore(ResolveDatabasePath()));
+
+HealthOptions healthOptions = new()
+{
+    QueueWarningPendingCount = ReadPositive(builder.Configuration, "Health:QueueWarningPendingCount", 100),
+    QueueCriticalPendingCount = ReadPositive(builder.Configuration, "Health:QueueCriticalPendingCount", 1000),
+    QueueWarningProcessingCount = ReadPositive(builder.Configuration, "Health:QueueWarningProcessingCount", 50)
+};
+builder.Services.AddSingleton(healthOptions);
+builder.Services.AddSingleton<IHealthContributor, RuntimeHealthContributor>();
+builder.Services.AddSingleton<IHealthContributor, QueueHealthContributor>();
+builder.Services.AddSingleton<IHealthContributor, ReconciliationHealthContributor>();
+builder.Services.AddSingleton<IHealthContributor, WatchControlHealthContributor>();
+builder.Services.AddSingleton<IHealthContributor, WorkflowHealthContributor>();
+builder.Services.AddSingleton<IHealthSnapshotProvider, HealthSnapshotProvider>();
+
+SnmpOptions snmpOptions = BindSnmpOptions(builder.Configuration);
+builder.Services.AddSingleton(snmpOptions);
+builder.Services.AddSingleton<ISnmpMetricSource, HealthSnmpMetricSource>();
+builder.Services.AddSingleton<ISnmpTrapSender, SharpSnmpTrapSender>();
+builder.Services.AddSingleton<SharpSnmpAgent>();
+builder.Services.AddSingleton<ISnmpAgent>(serviceProvider =>
+    snmpOptions.Enabled
+        ? serviceProvider.GetRequiredService<SharpSnmpAgent>()
+        : new NoOpSnmpAgent());
+builder.Services.AddSingleton<HealthTrapPublisher>();
+builder.Services.AddHostedService<SnmpAgentHostedService>();
 builder.Services.AddHostedService<Worker>();
 
 var host = builder.Build();
 host.Run();
+
+static int ReadPositive(IConfiguration configuration, string key, int defaultValue)
+{
+    string? configured = configuration[key];
+    if (string.IsNullOrWhiteSpace(configured))
+    {
+        return defaultValue;
+    }
+
+    if (!int.TryParse(configured, out int value) || value <= 0)
+    {
+        throw new InvalidOperationException($"Configuration value '{key}' must be a positive integer.");
+    }
+
+    return value;
+}
+
+static SnmpVersionKind ParseSnmpVersion(string? value)
+    => string.Equals(value, "v3", StringComparison.OrdinalIgnoreCase)
+        ? SnmpVersionKind.V3
+        : SnmpVersionKind.V2c;
+
+static SnmpOptions BindSnmpOptions(IConfiguration configuration)
+{
+    return new SnmpOptions
+    {
+        Enabled = string.Equals(configuration["Snmp:Enabled"], "true", StringComparison.OrdinalIgnoreCase),
+        ListenPort = ReadPositive(configuration, "Snmp:ListenPort", 161),
+        Version = ParseSnmpVersion(configuration["Snmp:Version"]),
+        CommunitySecret = configuration["Snmp:CommunitySecret"],
+        TrapHost = configuration["Snmp:TrapHost"],
+        TrapPort = ReadPositive(configuration, "Snmp:TrapPort", 162),
+        V3User = configuration["Snmp:V3User"],
+        V3AuthSecret = configuration["Snmp:V3AuthSecret"],
+        V3PrivSecret = configuration["Snmp:V3PrivSecret"],
+        V3AuthProtocol = configuration["Snmp:V3AuthProtocol"] ?? "SHA256",
+        V3PrivProtocol = configuration["Snmp:V3PrivProtocol"] ?? "AES"
+    };
+}

@@ -146,4 +146,25 @@ internal sealed class InMemoryLogicalFilesystemEventStore : ILogicalFilesystemEv
 
         return Task.FromResult(rawEventIds);
     }
+
+    public Task<IReadOnlyList<LogicalFilesystemEvent>> GetRecentAsync(
+        int limit,
+        CancellationToken cancellationToken)
+        => Task.FromResult<IReadOnlyList<LogicalFilesystemEvent>>(
+            Events.Values.OrderByDescending(e => e.ObservedAtUtc).Take(limit).ToList());
+
+    public Task<LogicalFilesystemEvent?> GetBySourceRawEventIdAsync(
+        FilesystemEventId rawEventId,
+        CancellationToken cancellationToken)
+    {
+        foreach (KeyValuePair<LogicalFilesystemEventId, List<FilesystemEventId>> pair in SourceRawEventIds)
+        {
+            if (pair.Value.Contains(rawEventId) && Events.TryGetValue(pair.Key, out LogicalFilesystemEvent? logicalEvent))
+            {
+                return Task.FromResult<LogicalFilesystemEvent?>(logicalEvent);
+            }
+        }
+
+        return Task.FromResult(Events.Values.FirstOrDefault(e => e.RawEventId == rawEventId));
+    }
 }

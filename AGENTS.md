@@ -29,6 +29,23 @@ Core V1 should prioritize:
 - Local event, action, health, and audit history.
 - Public extension contracts.
 
+## Current Implementation State
+
+As of 2026-08-30, the public core MVP execution plan set is complete as an integrated alpha. The
+runtime engine, Local API foundation, workflow actions, local security/audit, health/history/SNMP,
+Windows service operations, and public plugin SDK exist.
+
+Before core is normal-user ready, prioritize the remaining productization gap:
+
+- Persist active configuration in a durable source shared by `Labrydor.Agent` and `Labrydor.LocalApi`.
+- Add Agent-side watch monitor lifecycle management that starts and reloads monitor sessions from
+  active configuration.
+- Add a local user-facing administration surface. Prefer an ASP.NET Core local web console scoped to
+  one Agent over a fleet-style dashboard or desktop-only UI.
+- Update samples, README, packaging, smoke tests, and release checklist material.
+
+Do not start Enterprise fleet features in core while closing these local productization gaps.
+
 ## Architecture Rules
 
 Maintain clear layering:
@@ -69,6 +86,10 @@ Do not silently swallow exceptions. Handle, translate, retry, record, or propaga
 Public docs belong in `docs/` and must be safe for GitHub.
 
 Significant architecture decisions should be captured as ADRs under `docs/decisions/` when public-safe.
+
+Public core docs should distinguish target architecture from current implementation state. If a
+normal user cannot complete an end-to-end workflow with the current host wiring, say so plainly and
+document the intended path.
 
 ## Build And Test
 

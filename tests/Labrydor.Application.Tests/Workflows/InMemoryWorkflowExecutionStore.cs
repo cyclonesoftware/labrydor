@@ -66,4 +66,27 @@ internal sealed class InMemoryWorkflowExecutionStore : IWorkflowExecutionStore
 
         return Task.FromResult(actions);
     }
+
+    public Task<WorkflowExecutionState?> GetByLogicalEventIdAsync(
+        LogicalFilesystemEventId logicalEventId,
+        CancellationToken cancellationToken)
+        => Task.FromResult(
+            Workflows.Values
+                .Where(execution => execution.LogicalEventId == logicalEventId)
+                .OrderByDescending(execution => execution.CreatedAtUtc)
+                .FirstOrDefault());
+
+    public Task<WorkflowExecutionStoreSummary> GetSummaryAsync(CancellationToken cancellationToken)
+    {
+        long Count(ExecutionStatus status) => Workflows.Values.Count(execution => execution.Status == status);
+
+        return Task.FromResult(new WorkflowExecutionStoreSummary(
+            Count(ExecutionStatus.Pending),
+            Count(ExecutionStatus.Running),
+            Count(ExecutionStatus.Succeeded),
+            Count(ExecutionStatus.Failed),
+            Count(ExecutionStatus.WaitingForRetry),
+            Actions.Values.Count(action => action.Status == ExecutionStatus.Succeeded),
+            Actions.Values.Count(action => action.Status == ExecutionStatus.Failed)));
+    }
 }

@@ -1,5 +1,8 @@
+using Labrydor.Application.Observability;
 using Labrydor.Application.Time;
 using Labrydor.Domain.Watches;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Labrydor.Application.Events;
 
@@ -9,17 +12,20 @@ public sealed class FilesystemEventCorrelationHandler : IFilesystemEventHandler
     private readonly IClock _clock;
     private readonly EventCorrelationOptions _options;
     private readonly FileReadinessOptions _readinessOptions;
+    private readonly ILogger<FilesystemEventCorrelationHandler> _logger;
 
     public FilesystemEventCorrelationHandler(
         ILogicalFilesystemEventStore logicalEventStore,
         IClock clock,
         EventCorrelationOptions options,
-        FileReadinessOptions readinessOptions)
+        FileReadinessOptions readinessOptions,
+        ILogger<FilesystemEventCorrelationHandler>? logger = null)
     {
         _logicalEventStore = logicalEventStore;
         _clock = clock;
         _options = options;
         _readinessOptions = readinessOptions;
+        _logger = logger ?? NullLogger<FilesystemEventCorrelationHandler>.Instance;
     }
 
     public async Task HandleAsync(
@@ -27,6 +33,8 @@ public sealed class FilesystemEventCorrelationHandler : IFilesystemEventHandler
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(filesystemEvent);
+
+        using IDisposable? scope = _logger.BeginScope(CorrelationScope.ForRawEvent(filesystemEvent));
 
         string correlationKey = CreateCorrelationKey(filesystemEvent.Path);
         LogicalFilesystemEvent? existing = await _logicalEventStore
@@ -41,6 +49,27 @@ public sealed class FilesystemEventCorrelationHandler : IFilesystemEventHandler
         await _logicalEventStore
             .AddSourceRawEventAsync(logicalEvent.Id, filesystemEvent.Id, _clock.UtcNow, cancellationToken)
             .ConfigureAwait(false);
+
+        if (existing is null)
+        {
+            _logger.LogInformation(
+                "Correlated raw event {RawEventId} to new logical event {LogicalEventId} with correlation {CorrelationId} for watch {WatchId} path {Path}",
+                filesystemEvent.Id,
+                logicalEvent.Id,
+                logicalEvent.CorrelationId,
+                filesystemEvent.WatchId,
+                filesystemEvent.Path);
+        }
+        else
+        {
+            _logger.LogInformation(
+                "Coalesced raw event {RawEventId} into logical event {LogicalEventId} with correlation {CorrelationId} for watch {WatchId} path {Path}",
+                filesystemEvent.Id,
+                logicalEvent.Id,
+                logicalEvent.CorrelationId,
+                filesystemEvent.WatchId,
+                filesystemEvent.Path);
+        }
     }
 
     private LogicalFilesystemEvent CreateNew(

@@ -330,6 +330,128 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
         return executions;
     }
 
+    public async Task<WorkflowExecutionState?> GetByLogicalEventIdAsync(
+        LogicalFilesystemEventId logicalEventId,
+        CancellationToken cancellationToken)
+    {
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText =
+            """
+            SELECT
+                id,
+                workflow_id,
+                watch_id,
+                logical_event_id,
+                status,
+                created_at_utc,
+                updated_at_utc,
+                started_at_utc,
+                completed_at_utc,
+                retry_count,
+                next_retry_at_utc,
+                last_error
+            FROM workflow_executions
+            WHERE logical_event_id = $logicalEventId
+            ORDER BY created_at_utc DESC, id
+            LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$logicalEventId", logicalEventId.ToString());
+
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        return ReadWorkflowExecution(reader);
+    }
+
+    public async Task<WorkflowExecutionStoreSummary> GetSummaryAsync(CancellationToken cancellationToken)
+    {
+        long pending = 0;
+        long running = 0;
+        long succeeded = 0;
+        long failed = 0;
+        long waiting = 0;
+        long actionsSucceeded = 0;
+        long actionsFailed = 0;
+
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand workflowCommand = connection.CreateCommand();
+        workflowCommand.CommandText =
+            """
+            SELECT status, COUNT(*)
+            FROM workflow_executions
+            GROUP BY status;
+            """;
+
+        await using (SqliteDataReader reader = await workflowCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                ExecutionStatus status = (ExecutionStatus)reader.GetInt32(0);
+                long count = reader.GetInt64(1);
+                switch (status)
+                {
+                    case ExecutionStatus.Pending:
+                        pending = count;
+                        break;
+                    case ExecutionStatus.Running:
+                        running = count;
+                        break;
+                    case ExecutionStatus.Succeeded:
+                        succeeded = count;
+                        break;
+                    case ExecutionStatus.Failed:
+                        failed = count;
+                        break;
+                    case ExecutionStatus.WaitingForRetry:
+                        waiting = count;
+                        break;
+                }
+            }
+        }
+
+        await using SqliteCommand actionCommand = connection.CreateCommand();
+        actionCommand.CommandText =
+            """
+            SELECT status, COUNT(*)
+            FROM action_executions
+            GROUP BY status;
+            """;
+
+        await using (SqliteDataReader reader = await actionCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                ExecutionStatus status = (ExecutionStatus)reader.GetInt32(0);
+                long count = reader.GetInt64(1);
+                if (status == ExecutionStatus.Succeeded)
+                {
+                    actionsSucceeded = count;
+                }
+                else if (status == ExecutionStatus.Failed)
+                {
+                    actionsFailed = count;
+                }
+            }
+        }
+
+        return new WorkflowExecutionStoreSummary(
+            pending,
+            running,
+            succeeded,
+            failed,
+            waiting,
+            actionsSucceeded,
+            actionsFailed);
+    }
+
     private static void AddWorkflowExecutionParameters(
         SqliteCommand command,
         WorkflowExecutionState execution)

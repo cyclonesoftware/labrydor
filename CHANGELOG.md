@@ -8,6 +8,7 @@ This changelog follows the spirit of Keep a Changelog, but each dated section is
 
 ### Added
 
+- Added `docs/current-state.md` and linked it from the README so the implemented foundation and remaining normal-user productization gaps are explicit.
 - Added secure process, PowerShell, and command action executors for `ExecuteProcess`, `ExecutePowerShell`, and `ExecuteCommand`, registered in the Agent host.
 - Added a shared external process launcher with structured argument passing, optional working directory and environment variables, cancellation/timeout handling that terminates process trees where practical, exit-code capture, bounded stdout/stderr capture, and result redaction for sensitive configured values.
 - Added safeguards that block event-path interpolation into PowerShell/CMD script content by default, while still allowing event paths to be passed safely as structured process arguments or explicitly escaped PowerShell/CMD literals.
@@ -19,6 +20,18 @@ This changelog follows the spirit of Keep a Changelog, but each dated section is
 - Added an SFTP transfer action behind an `ISftpTransferClient` abstraction with path confinement and secret-based credentials, plus a concrete SSH.NET-backed transport (`SshNetSftpTransferClient`) on SSH.NET 2026.0.0 — the version that patches advisory GHSA-q939-rpr3-3284 (earlier versions were correctly blocked by NuGetAudit); the action still reports a clear unavailable result if no transport is registered.
 - Added the authenticated single-Agent Local Controller API: view/validate/stage/activate configuration, list watches with paused state, pause/resume watches, view workflow and event history, view the audit log, export diagnostics, and manage secrets and credentials — every `/api` route enforced by the server-side authorizer while `/health` stays public, plus one-time admin bootstrap via `LABRYDOR_BOOTSTRAP_ADMIN_TOKEN` and local schema migration version 6 (`watch_control`).
 - Added tests for secret parsing/redaction, authorization mapping, token hashing/verification, DPAPI round-trip and encryption-at-rest, credential/secret/watch-control stores, the network actions (SSRF classification, HTTP status mapping, redirect blocking, secret resolution and redaction), the local configuration/watch-control/authorizer use cases, and end-to-end Local API authentication and authorization enforcement.
+- Added a local health snapshot model with contributors for runtime, durable queue pressure, watch control, reconciliation, and workflow/action counts. Overall status is the worst contributor; queue pressure is first-class (warning then critical) so operators can see an event storm before the Agent is failed.
+- Added local history readers that join raw filesystem events, logical events, workflow executions, and action attempts so an admin can trace one file through the pipeline, plus Local API endpoints for recent raw/logical events, execution detail, and traces.
+- Added structured correlation IDs on correlation, dispatch, and action-execution logs (`RawEventId`, `LogicalEventId`, `CorrelationId`, `WatchId`, `WorkflowExecutionId`, `ActionId`, `Path`) so log lines can be joined to local history.
+- Added local SNMPv2c/v3 polling and traps behind Application interfaces: pollable node/watch/queue/workflow/action metrics, operational traps on health/queue/watch transitions, automatic workflow/action-failure traps, and a `SendSnmpTrap` workflow action. Community strings and SNMPv3 secrets are secret references and are never logged. MD5/SHA1/DES are rejected; v3 uses SHA-2 and AES.
+- Added a draft LABRYDOR-MIB (placeholder enterprise OID `1.3.6.1.4.1.61123`) describing pollable scalars and trap varbinds that identify node, watch, workflow/action, path, and error.
+- Added tests for health aggregation and queue-pressure thresholds, raw-to-action history traces, trap payload context, SNMP GET/GETNEXT composition, and the SendSnmpTrap action.
+
+### Changed
+
+- Updated the README Local API description and smoke-test instructions now that local API authentication exists.
+- Removed stale SFTP deferred-transport comments now that the SSH.NET-backed SFTP transport is registered.
+- Updated core `AGENTS.md` guidance to reflect the completed MVP plan set and the next local productization priorities.
 
 ## 2026-08-29
 

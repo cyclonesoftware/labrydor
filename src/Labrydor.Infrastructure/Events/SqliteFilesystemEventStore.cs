@@ -307,6 +307,85 @@ public sealed class SqliteFilesystemEventStore : IFilesystemEventStore
         return new FilesystemEventStoreSummary(pending, processing, processed, failed);
     }
 
+    public async Task<DurableFilesystemEvent?> GetAsync(
+        FilesystemEventId eventId,
+        CancellationToken cancellationToken)
+    {
+        await using SqliteConnection connection = OpenConnection();
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText =
+            """
+            SELECT
+                sequence,
+                id,
+                watch_id,
+                kind,
+                path,
+                previous_path,
+                observed_at_utc,
+                recorded_at_utc,
+                status,
+                attempts,
+                last_error
+            FROM filesystem_events
+            WHERE id = $id;
+            """;
+        command.Parameters.AddWithValue("$id", eventId.ToString());
+
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        return ReadEvent(reader);
+    }
+
+    public async Task<IReadOnlyList<DurableFilesystemEvent>> GetRecentAsync(
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        if (limit <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(limit), limit, "Limit must be greater than zero.");
+        }
+
+        await using SqliteConnection connection = OpenConnection();
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText =
+            """
+            SELECT
+                sequence,
+                id,
+                watch_id,
+                kind,
+                path,
+                previous_path,
+                observed_at_utc,
+                recorded_at_utc,
+                status,
+                attempts,
+                last_error
+            FROM filesystem_events
+            ORDER BY sequence DESC
+            LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$limit", limit);
+
+        List<DurableFilesystemEvent> events = new();
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            events.Add(ReadEvent(reader));
+        }
+
+        return events;
+    }
+
     private SqliteConnection OpenConnection()
         => SqliteLocalDatabase.OpenConnection(_databasePath);
 

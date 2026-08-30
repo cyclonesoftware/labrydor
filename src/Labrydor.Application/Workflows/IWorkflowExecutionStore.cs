@@ -38,4 +38,11 @@ public interface IWorkflowExecutionStore
     Task<IReadOnlyList<ActionExecutionState>> GetActionExecutionsAsync(
         WorkflowExecutionId workflowExecutionId,
         CancellationToken cancellationToken);
+
+    /// <summary>Returns the workflow execution created for a logical event, if dispatch has happened.</summary>
+    Task<WorkflowExecutionState?> GetByLogicalEventIdAsync(
+        LogicalFilesystemEventId logicalEventId,
+        CancellationToken cancellationToken);
+
+    Task<WorkflowExecutionStoreSummary> GetSummaryAsync(CancellationToken cancellationToken);
 }

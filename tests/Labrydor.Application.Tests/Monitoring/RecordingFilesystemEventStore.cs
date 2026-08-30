@@ -54,4 +54,10 @@ internal sealed class RecordingFilesystemEventStore : IFilesystemEventStore
 
     public Task<FilesystemEventStoreSummary> GetSummaryAsync(CancellationToken cancellationToken)
         => Task.FromResult(new FilesystemEventStoreSummary(Enqueued.Count, 0, 0, 0));
+
+    public Task<DurableFilesystemEvent?> GetAsync(FilesystemEventId eventId, CancellationToken cancellationToken)
+        => Task.FromResult<DurableFilesystemEvent?>(null);
+
+    public Task<IReadOnlyList<DurableFilesystemEvent>> GetRecentAsync(int limit, CancellationToken cancellationToken)
+        => Task.FromResult<IReadOnlyList<DurableFilesystemEvent>>(Array.Empty<DurableFilesystemEvent>());
 }

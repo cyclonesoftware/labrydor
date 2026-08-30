@@ -38,6 +38,19 @@ public static class NetworkActionParameters
     public const string Level = "level";
     public const string Message = "message";
 
+    // SNMP trap
+    public const string SnmpHost = "host";
+    public const string SnmpPort = "port";
+    public const string SnmpVersion = "version";
+    public const string SnmpCommunitySecret = "communitySecret";
+    public const string SnmpUser = "user";
+    public const string SnmpAuthSecret = "authSecret";
+    public const string SnmpPrivSecret = "privSecret";
+    public const string SnmpAuthProtocol = "authProtocol";
+    public const string SnmpPrivProtocol = "privProtocol";
+    public const string SnmpTrapOid = "trapOid";
+    public const string SnmpError = "error";
+
     public static string? Get(WorkflowActionDefinition action, string key)
         => action.Parameters.TryGetValue(key, out string? value) && !string.IsNullOrWhiteSpace(value)
             ? value.Trim()

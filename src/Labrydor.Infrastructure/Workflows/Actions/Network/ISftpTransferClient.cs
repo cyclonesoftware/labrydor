@@ -17,9 +17,8 @@ public sealed record SftpRequest(
     string RemotePath);
 
 /// <summary>
-/// Performs an SFTP transfer. This is an abstraction with no default implementation shipped: a concrete
-/// transport is deliberately deferred until a maintained SSH library without an outstanding high-severity
-/// advisory is available. The executor reports a clear, structured failure when no client is registered.
+/// Performs an SFTP transfer through a replaceable transport implementation. The executor reports a
+/// clear, structured failure when no client is registered.
 /// </summary>
 public interface ISftpTransferClient
 {

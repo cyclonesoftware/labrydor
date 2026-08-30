@@ -133,6 +133,45 @@ public sealed class SqliteWorkflowExecutionStoreTests : IDisposable
         Assert.False(await store.ExistsForLogicalEventAsync(LogicalFilesystemEventId.New(), CancellationToken.None));
     }
 
+    [Fact]
+    public async Task GetByLogicalEventIdAndSummarySupportHealthAndHistory()
+    {
+        SqliteLocalDatabaseMigrator migrator = new(_databasePath);
+        await migrator.MigrateAsync(CancellationToken.None);
+
+        DateTimeOffset now = new(2026, 8, 30, 12, 0, 0, TimeSpan.Zero);
+        SqliteLogicalFilesystemEventStore logicalStore = new(_databasePath);
+        SqliteWorkflowExecutionStore store = new(_databasePath);
+
+        LogicalFilesystemEventId logicalEventId = await SeedLogicalEventAsync(logicalStore, now);
+        WorkflowExecutionId executionId = WorkflowExecutionId.New();
+        await store.UpsertWorkflowExecutionAsync(
+            NewExecution(executionId, logicalEventId, now, ExecutionStatus.Failed, null),
+            CancellationToken.None);
+        await store.UpsertActionExecutionAsync(
+            new ActionExecutionState(
+                ActionExecutionId.New(),
+                executionId,
+                WorkflowActionId.New(),
+                ExecutionStatus.Failed,
+                now,
+                now,
+                now,
+                now,
+                1,
+                null,
+                "Failed",
+                "boom"),
+            CancellationToken.None);
+
+        WorkflowExecutionState? found = await store.GetByLogicalEventIdAsync(logicalEventId, CancellationToken.None);
+        WorkflowExecutionStoreSummary summary = await store.GetSummaryAsync(CancellationToken.None);
+
+        Assert.Equal(executionId, found!.Id);
+        Assert.Equal(1, summary.FailedCount);
+        Assert.Equal(1, summary.ActionFailedCount);
+    }
+
     private static async Task<WorkflowExecutionId> SeedExecutionAsync(
         SqliteWorkflowExecutionStore store,
         SqliteLogicalFilesystemEventStore logicalStore,

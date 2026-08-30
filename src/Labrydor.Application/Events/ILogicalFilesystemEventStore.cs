@@ -58,4 +58,14 @@ public interface ILogicalFilesystemEventStore
     Task<IReadOnlyList<FilesystemEventId>> GetSourceRawEventIdsAsync(
         LogicalFilesystemEventId logicalEventId,
         CancellationToken cancellationToken);
+
+    /// <summary>Returns the most recently observed logical events, newest first, for local history.</summary>
+    Task<IReadOnlyList<LogicalFilesystemEvent>> GetRecentAsync(
+        int limit,
+        CancellationToken cancellationToken);
+
+    /// <summary>Finds the logical event that recorded <paramref name="rawEventId"/> as a source, if any.</summary>
+    Task<LogicalFilesystemEvent?> GetBySourceRawEventIdAsync(
+        FilesystemEventId rawEventId,
+        CancellationToken cancellationToken);
 }

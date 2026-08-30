@@ -363,6 +363,61 @@ public sealed class SqliteLogicalFilesystemEventStore : ILogicalFilesystemEventS
         return rawEventIds;
     }
 
+    public async Task<IReadOnlyList<LogicalFilesystemEvent>> GetRecentAsync(
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        if (limit <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(limit), limit, "Limit must be greater than zero.");
+        }
+
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText =
+            $"""
+            {SelectLogicalEventColumns()}
+            ORDER BY sequence DESC
+            LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$limit", limit);
+
+        List<LogicalFilesystemEvent> events = new();
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            events.Add(ReadLogicalEvent(reader));
+        }
+
+        return events;
+    }
+
+    public async Task<LogicalFilesystemEvent?> GetBySourceRawEventIdAsync(
+        FilesystemEventId rawEventId,
+        CancellationToken cancellationToken)
+    {
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText =
+            $"""
+            {SelectLogicalEventColumns()}
+            WHERE id IN (
+                SELECT logical_event_id
+                FROM logical_filesystem_event_sources
+                WHERE raw_event_id = $rawEventId
+            )
+            ORDER BY sequence DESC
+            LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$rawEventId", rawEventId.ToString());
+
+        return await ReadSingleOrDefaultAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
     private static void AddLogicalEventParameters(
         SqliteCommand command,
         LogicalFilesystemEvent logicalEvent)

@@ -19,4 +19,7 @@ public static class NetworkActionResultCodes
     public const string Downloaded = "Downloaded";
     public const string SftpUnavailable = "SftpTransportUnavailable";
     public const string LogWritten = "LogWritten";
+    public const string TrapSent = "TrapSent";
+    public const string TrapTargetMissing = "TrapTargetMissing";
+    public const string TrapSendFailed = "TrapSendFailed";
 }

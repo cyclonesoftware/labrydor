@@ -140,6 +140,22 @@ public sealed class SqliteFilesystemEventStoreTests : IDisposable
         Assert.Equal(1, summary.FailedCount);
     }
 
+    [Fact]
+    public async Task GetAsyncAndGetRecentReturnHistoryRows()
+    {
+        SqliteFilesystemEventStore store = CreateStore();
+        await store.InitializeAsync(CancellationToken.None);
+
+        DurableFilesystemEvent first = await EnqueueAsync(store, FilesystemEventKind.FileCreated);
+        DurableFilesystemEvent second = await EnqueueAsync(store, FilesystemEventKind.FileModified);
+
+        DurableFilesystemEvent? loaded = await store.GetAsync(first.Id, CancellationToken.None);
+        IReadOnlyList<DurableFilesystemEvent> recent = await store.GetRecentAsync(10, CancellationToken.None);
+
+        Assert.Equal(first.Id, loaded!.Id);
+        Assert.Equal(new[] { second.Id, first.Id }, recent.Select(e => e.Id).ToArray());
+    }
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();

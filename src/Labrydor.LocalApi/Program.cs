@@ -1,13 +1,17 @@
 using Labrydor.Application.Configuration;
 using Labrydor.Application.Events;
+using Labrydor.Application.Health;
+using Labrydor.Application.History;
 using Labrydor.Application.LocalControl;
 using Labrydor.Application.Persistence;
 using Labrydor.Application.Reconciliation;
 using Labrydor.Application.Runtime;
 using Labrydor.Application.Security;
+using Labrydor.Application.Snmp;
 using Labrydor.Application.Time;
 using Labrydor.Application.Workflows;
 using Labrydor.Domain.Configuration;
+using Labrydor.Domain.Events;
 using Labrydor.Domain.Nodes;
 using Labrydor.Domain.Watches;
 using Labrydor.Infrastructure.Events;
@@ -59,12 +63,23 @@ builder.Services.AddSingleton<IConfigurationStager, ConfigurationStager>();
 builder.Services.AddSingleton<IConfigurationActivator, ConfigurationActivator>();
 builder.Services.AddSingleton<LocalConfigurationService>();
 
-// History, diagnostics, and watch control.
+// History, diagnostics, health, and watch control.
 builder.Services.AddSingleton<IWorkflowExecutionStore>(_ => new SqliteWorkflowExecutionStore(databasePath));
 builder.Services.AddSingleton<IFilesystemEventStore>(sp => new SqliteFilesystemEventStore(databasePath, sp.GetRequiredService<IClock>()));
+builder.Services.AddSingleton<ILogicalFilesystemEventStore>(_ => new SqliteLogicalFilesystemEventStore(databasePath));
 builder.Services.AddSingleton<IWatchReconciliationStateStore>(_ => new SqliteWatchReconciliationStateStore(databasePath));
 builder.Services.AddSingleton<IWatchControlStore>(_ => new SqliteWatchControlStore(databasePath));
+builder.Services.AddSingleton(new HealthOptions());
+builder.Services.AddSingleton<IHealthContributor, RuntimeHealthContributor>();
+builder.Services.AddSingleton<IHealthContributor, QueueHealthContributor>();
+builder.Services.AddSingleton<IHealthContributor, ReconciliationHealthContributor>();
+builder.Services.AddSingleton<IHealthContributor, WatchControlHealthContributor>();
+builder.Services.AddSingleton<IHealthContributor, WorkflowHealthContributor>();
+builder.Services.AddSingleton<IHealthSnapshotProvider, HealthSnapshotProvider>();
+builder.Services.AddSingleton<ISnmpMetricSource, HealthSnmpMetricSource>();
 builder.Services.AddSingleton<LocalHistoryService>();
+builder.Services.AddSingleton<IEventHistoryReader>(sp => sp.GetRequiredService<LocalHistoryService>());
+builder.Services.AddSingleton<IExecutionHistoryReader>(sp => sp.GetRequiredService<LocalHistoryService>());
 builder.Services.AddSingleton<LocalDiagnosticsService>();
 builder.Services.AddSingleton<WatchControlService>();
 
@@ -168,6 +183,18 @@ app.MapPost("/api/watches/{id:guid}/pause", (HttpContext ctx, LocalRequestAuthor
 app.MapPost("/api/watches/{id:guid}/resume", (HttpContext ctx, LocalRequestAuthorizer authz, WatchControlService control, Guid id) =>
     SetWatchPaused(ctx, authz, control, id, pause: false));
 
+app.MapGet("/api/health", async (HttpContext ctx, LocalRequestAuthorizer authz, IHealthSnapshotProvider health) =>
+{
+    (LocalPrincipal? _, IResult? failure) = await Authorize(ctx, authz, LocalPermission.ViewHealth);
+    if (failure is not null)
+    {
+        return failure;
+    }
+
+    HealthSnapshot snapshot = await health.GetSnapshotAsync(ctx.RequestAborted);
+    return Results.Ok(ToHealthResponse(snapshot));
+});
+
 app.MapGet("/api/history/workflows", async (HttpContext ctx, LocalRequestAuthorizer authz, LocalHistoryService history, int? limit) =>
 {
     (LocalPrincipal? _, IResult? failure) = await Authorize(ctx, authz, LocalPermission.ViewHistory);
@@ -177,15 +204,19 @@ app.MapGet("/api/history/workflows", async (HttpContext ctx, LocalRequestAuthori
     }
 
     var executions = await history.GetRecentWorkflowsAsync(limit ?? 50, ctx.RequestAborted);
-    return Results.Ok(executions.Select(e => new
+    return Results.Ok(executions.Select(ToWorkflowResponse));
+});
+
+app.MapGet("/api/history/workflows/{id:guid}", async (HttpContext ctx, LocalRequestAuthorizer authz, LocalHistoryService history, Guid id) =>
+{
+    (LocalPrincipal? _, IResult? failure) = await Authorize(ctx, authz, LocalPermission.ViewHistory);
+    if (failure is not null)
     {
-        Id = e.Id.ToString(),
-        WorkflowId = e.WorkflowId.ToString(),
-        Status = e.Status.ToString(),
-        e.RetryCount,
-        e.UpdatedAtUtc,
-        e.LastError
-    }));
+        return failure;
+    }
+
+    EventTrace? trace = await history.TraceWorkflowExecutionAsync(new WorkflowExecutionId(id), ctx.RequestAborted);
+    return trace is null ? Results.NotFound() : Results.Ok(ToTraceResponse(trace));
 });
 
 app.MapGet("/api/history/events", async (HttpContext ctx, LocalRequestAuthorizer authz, LocalHistoryService history) =>
@@ -197,6 +228,54 @@ app.MapGet("/api/history/events", async (HttpContext ctx, LocalRequestAuthorizer
     }
 
     return Results.Ok(await history.GetEventSummaryAsync(ctx.RequestAborted));
+});
+
+app.MapGet("/api/history/events/raw", async (HttpContext ctx, LocalRequestAuthorizer authz, LocalHistoryService history, int? limit) =>
+{
+    (LocalPrincipal? _, IResult? failure) = await Authorize(ctx, authz, LocalPermission.ViewHistory);
+    if (failure is not null)
+    {
+        return failure;
+    }
+
+    IReadOnlyList<DurableFilesystemEvent> events = await history.GetRecentRawEventsAsync(limit ?? 50, ctx.RequestAborted);
+    return Results.Ok(events.Select(ToRawEventResponse));
+});
+
+app.MapGet("/api/history/events/logical", async (HttpContext ctx, LocalRequestAuthorizer authz, LocalHistoryService history, int? limit) =>
+{
+    (LocalPrincipal? _, IResult? failure) = await Authorize(ctx, authz, LocalPermission.ViewHistory);
+    if (failure is not null)
+    {
+        return failure;
+    }
+
+    IReadOnlyList<LogicalFilesystemEvent> events = await history.GetRecentLogicalEventsAsync(limit ?? 50, ctx.RequestAborted);
+    return Results.Ok(events.Select(ToLogicalEventResponse));
+});
+
+app.MapGet("/api/history/trace/raw/{id:guid}", async (HttpContext ctx, LocalRequestAuthorizer authz, LocalHistoryService history, Guid id) =>
+{
+    (LocalPrincipal? _, IResult? failure) = await Authorize(ctx, authz, LocalPermission.ViewHistory);
+    if (failure is not null)
+    {
+        return failure;
+    }
+
+    EventTrace? trace = await history.TraceRawEventAsync(new FilesystemEventId(id), ctx.RequestAborted);
+    return trace is null ? Results.NotFound() : Results.Ok(ToTraceResponse(trace));
+});
+
+app.MapGet("/api/history/trace/logical/{id:guid}", async (HttpContext ctx, LocalRequestAuthorizer authz, LocalHistoryService history, Guid id) =>
+{
+    (LocalPrincipal? _, IResult? failure) = await Authorize(ctx, authz, LocalPermission.ViewHistory);
+    if (failure is not null)
+    {
+        return failure;
+    }
+
+    EventTrace? trace = await history.TraceLogicalEventAsync(new LogicalFilesystemEventId(id), ctx.RequestAborted);
+    return trace is null ? Results.NotFound() : Results.Ok(ToTraceResponse(trace));
 });
 
 app.MapGet("/api/audit", async (HttpContext ctx, LocalRequestAuthorizer authz, LocalHistoryService history, int? limit) =>
@@ -225,6 +304,7 @@ app.MapGet("/api/diagnostics", async (HttpContext ctx, LocalRequestAuthorizer au
         snapshot.Runtime.Version,
         snapshot.Runtime.NodeName,
         snapshot.Runtime.Status,
+        Health = ToHealthResponse(snapshot.Health),
         Events = snapshot.EventSummary,
         UnresolvedReconciliations = snapshot.UnresolvedReconciliations.Count
     });
@@ -395,6 +475,82 @@ static bool TryMap(PackageRequest request, out ConfigurationPackage package, out
         return false;
     }
 }
+
+static object ToHealthResponse(HealthSnapshot snapshot) => new
+{
+    snapshot.NodeName,
+    snapshot.Version,
+    Status = snapshot.Status.ToString(),
+    QueuePressure = snapshot.QueuePressure.ToString(),
+    snapshot.ObservedAtUtc,
+    Components = snapshot.Components.Select(component => new
+    {
+        component.Name,
+        Status = component.Status.ToString(),
+        component.Summary,
+        Findings = component.Findings.Select(finding => new
+        {
+            finding.Code,
+            Status = finding.Status.ToString(),
+            finding.Message,
+            finding.Target
+        }),
+        component.Metrics
+    })
+};
+
+static object ToWorkflowResponse(WorkflowExecutionState execution) => new
+{
+    Id = execution.Id.ToString(),
+    WorkflowId = execution.WorkflowId.ToString(),
+    WatchId = execution.WatchId.ToString(),
+    LogicalEventId = execution.LogicalEventId.ToString(),
+    Status = execution.Status.ToString(),
+    execution.RetryCount,
+    execution.UpdatedAtUtc,
+    execution.LastError
+};
+
+static object ToRawEventResponse(DurableFilesystemEvent filesystemEvent) => new
+{
+    Id = filesystemEvent.Id.ToString(),
+    WatchId = filesystemEvent.WatchId.ToString(),
+    Kind = filesystemEvent.Kind.ToString(),
+    filesystemEvent.Path,
+    filesystemEvent.PreviousPath,
+    Status = filesystemEvent.Status.ToString(),
+    filesystemEvent.ObservedAtUtc,
+    filesystemEvent.LastError
+};
+
+static object ToLogicalEventResponse(LogicalFilesystemEvent logicalEvent) => new
+{
+    Id = logicalEvent.Id.ToString(),
+    RawEventId = logicalEvent.RawEventId?.ToString(),
+    WatchId = logicalEvent.WatchId.ToString(),
+    Kind = logicalEvent.Kind.ToString(),
+    logicalEvent.Path,
+    logicalEvent.CorrelationId,
+    Status = logicalEvent.Status.ToString(),
+    logicalEvent.ObservedAtUtc
+};
+
+static object ToTraceResponse(EventTrace trace) => new
+{
+    RawEvents = trace.RawEvents.Select(ToRawEventResponse),
+    LogicalEvent = trace.LogicalEvent is null ? null : ToLogicalEventResponse(trace.LogicalEvent),
+    Workflow = trace.WorkflowExecution is null ? null : ToWorkflowResponse(trace.WorkflowExecution),
+    Actions = trace.Actions.Select(action => new
+    {
+        Id = action.Id.ToString(),
+        ActionId = action.ActionId.ToString(),
+        Status = action.Status.ToString(),
+        action.Attempt,
+        action.ResultCode,
+        action.Error,
+        action.UpdatedAtUtc
+    })
+};
 
 public sealed record SecretRequest(string Value);
 

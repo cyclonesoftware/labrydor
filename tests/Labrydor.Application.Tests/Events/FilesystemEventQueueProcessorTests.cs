@@ -128,5 +128,11 @@ public sealed class FilesystemEventQueueProcessorTests
 
         public Task<FilesystemEventStoreSummary> GetSummaryAsync(CancellationToken cancellationToken)
             => Task.FromResult(new FilesystemEventStoreSummary(PendingEvents.Count, 0, ProcessedEvents.Count, FailedEvents.Count));
+
+        public Task<DurableFilesystemEvent?> GetAsync(FilesystemEventId eventId, CancellationToken cancellationToken)
+            => Task.FromResult(PendingEvents.FirstOrDefault(e => e.Id == eventId));
+
+        public Task<IReadOnlyList<DurableFilesystemEvent>> GetRecentAsync(int limit, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<DurableFilesystemEvent>>(PendingEvents.TakeLast(limit).Reverse().ToList());
     }
 }

@@ -28,4 +28,13 @@ public interface IFilesystemEventStore
         CancellationToken cancellationToken);
 
     Task<FilesystemEventStoreSummary> GetSummaryAsync(CancellationToken cancellationToken);
+
+    Task<DurableFilesystemEvent?> GetAsync(
+        FilesystemEventId eventId,
+        CancellationToken cancellationToken);
+
+    /// <summary>Returns the most recently recorded raw events, newest first, for local history.</summary>
+    Task<IReadOnlyList<DurableFilesystemEvent>> GetRecentAsync(
+        int limit,
+        CancellationToken cancellationToken);
 }
