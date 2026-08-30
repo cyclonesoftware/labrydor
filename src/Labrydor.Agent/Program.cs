@@ -60,6 +60,9 @@ builder.Services.AddSingleton<IWorkflowActionExecutor, DeleteFileActionExecutor>
 builder.Services.AddSingleton<IWorkflowActionExecutor, CreateDirectoryActionExecutor>();
 builder.Services.AddSingleton<IWorkflowActionExecutor, ZipActionExecutor>();
 builder.Services.AddSingleton<IWorkflowActionExecutor, ExtractZipActionExecutor>();
+builder.Services.AddSingleton<IWorkflowActionExecutor, ExecuteProcessActionExecutor>();
+builder.Services.AddSingleton<IWorkflowActionExecutor, ExecutePowerShellActionExecutor>();
+builder.Services.AddSingleton<IWorkflowActionExecutor, ExecuteCommandActionExecutor>();
 builder.Services.AddSingleton<WorkflowActionExecutorRegistry>();
 builder.Services.AddSingleton<IWorkflowExecutionStore>(_ =>
     new SqliteWorkflowExecutionStore(ResolveDatabasePath()));

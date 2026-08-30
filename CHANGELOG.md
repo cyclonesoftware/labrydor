@@ -4,6 +4,15 @@ All notable changes to Labrydor core are documented in this file.
 
 This changelog follows the spirit of Keep a Changelog, but each dated section is treated as a release instead of using an Unreleased section.
 
+## 2026-08-30
+
+### Added
+
+- Added secure process, PowerShell, and command action executors for `ExecuteProcess`, `ExecutePowerShell`, and `ExecuteCommand`, registered in the Agent host.
+- Added a shared external process launcher with structured argument passing, optional working directory and environment variables, cancellation/timeout handling that terminates process trees where practical, exit-code capture, bounded stdout/stderr capture, and result redaction for sensitive configured values.
+- Added safeguards that block event-path interpolation into PowerShell/CMD script content by default, while still allowing event paths to be passed safely as structured process arguments or explicitly escaped PowerShell/CMD literals.
+- Added Infrastructure tests for structured event-path arguments, blocked script interpolation, explicit PowerShell escaping, output truncation/redaction, and process timeout handling.
+
 ## 2026-08-29
 
 ### Added
