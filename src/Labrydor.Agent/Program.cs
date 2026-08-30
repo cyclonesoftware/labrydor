@@ -87,6 +87,7 @@ builder.Services.AddSingleton<IHostAddressResolver, DnsHostAddressResolver>();
 builder.Services.AddSingleton<HttpMessageHandler>(_ => new SocketsHttpHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 builder.Services.AddSingleton<IStructuredLogSink, LoggerStructuredLogSink>();
+builder.Services.AddSingleton<ISftpTransferClient, SshNetSftpTransferClient>();
 builder.Services.AddSingleton<IWorkflowActionExecutor, HttpRequestActionExecutor>();
 builder.Services.AddSingleton<IWorkflowActionExecutor, SendEmailActionExecutor>();
 builder.Services.AddSingleton<IWorkflowActionExecutor, WriteStructuredLogActionExecutor>();
