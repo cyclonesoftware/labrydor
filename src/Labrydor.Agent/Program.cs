@@ -7,12 +7,17 @@ using Labrydor.Application.Persistence;
 using Labrydor.Application.Reconciliation;
 using Labrydor.Application.Runtime;
 using Labrydor.Application.Time;
+using Labrydor.Application.Watches.Filtering;
+using Labrydor.Application.Workflows;
+using Labrydor.Application.Workflows.Actions;
 using Labrydor.Domain.Configuration;
 using Labrydor.Infrastructure.Events;
 using Labrydor.Infrastructure.Monitoring.Polling;
 using Labrydor.Infrastructure.Persistence;
 using Labrydor.Infrastructure.Reconciliation;
 using Labrydor.Infrastructure.Time;
+using Labrydor.Infrastructure.Workflows;
+using Labrydor.Infrastructure.Workflows.Actions;
 using Labrydor.Platform.Windows.Monitoring.ReadDirectoryChanges;
 using Labrydor.Platform.Windows.Monitoring.Usn;
 
@@ -28,8 +33,38 @@ string ResolveDatabasePath()
 
 builder.Services.AddSingleton<IClock, SystemClock>();
 builder.Services.AddSingleton<LabrydorRuntimeInfo>();
-builder.Services.AddSingleton<IFilesystemEventHandler, NoOpFilesystemEventHandler>();
+builder.Services.AddSingleton(new EventCorrelationOptions());
+builder.Services.AddSingleton(new FileReadinessOptions());
+builder.Services.AddSingleton<ILogicalFilesystemEventStore>(_ =>
+    new SqliteLogicalFilesystemEventStore(ResolveDatabasePath()));
+builder.Services.AddSingleton<IFileReadinessProbe, FilesystemFileReadinessProbe>();
+builder.Services.AddSingleton<FileReadinessEvaluator>();
+builder.Services.AddSingleton<LogicalFilesystemEventReadinessProcessor>();
+builder.Services.AddSingleton<IFilesystemEventHandler, FilesystemEventCorrelationHandler>();
 builder.Services.AddSingleton<FilesystemEventQueueProcessor>();
+
+// Watch filtering (eligibility gate) and the durable workflow engine: eligible logical events are
+// dispatched into workflow executions, and actions run in order with retry, timeout, structured
+// results, and bounded concurrency so an event storm cannot spawn unbounded work.
+builder.Services.AddSingleton(new WatchFilterOptions());
+builder.Services.AddSingleton<IWatchFilterEvaluator, WatchFilterEvaluator>();
+builder.Services.AddSingleton(new WorkflowSchedulerOptions());
+builder.Services.AddSingleton<KeyedConcurrencyLimiter>();
+
+// Safe local filesystem action executors. Each confines its paths to the watch/destination roots,
+// refuses to follow reparse points, prevents zip-slip on extraction, and returns structured results.
+builder.Services.AddSingleton<IWorkflowActionExecutor, CopyFileActionExecutor>();
+builder.Services.AddSingleton<IWorkflowActionExecutor, MoveFileActionExecutor>();
+builder.Services.AddSingleton<IWorkflowActionExecutor, RenameFileActionExecutor>();
+builder.Services.AddSingleton<IWorkflowActionExecutor, DeleteFileActionExecutor>();
+builder.Services.AddSingleton<IWorkflowActionExecutor, CreateDirectoryActionExecutor>();
+builder.Services.AddSingleton<IWorkflowActionExecutor, ZipActionExecutor>();
+builder.Services.AddSingleton<IWorkflowActionExecutor, ExtractZipActionExecutor>();
+builder.Services.AddSingleton<WorkflowActionExecutorRegistry>();
+builder.Services.AddSingleton<IWorkflowExecutionStore>(_ =>
+    new SqliteWorkflowExecutionStore(ResolveDatabasePath()));
+builder.Services.AddSingleton<WorkflowDispatcher>();
+builder.Services.AddSingleton<WorkflowExecutionRunner>();
 
 // Monitoring provider abstraction plus the local Windows native providers and deterministic
 // polling fallback. Automatic selection prefers USN, then ReadDirectoryChangesW, then polling

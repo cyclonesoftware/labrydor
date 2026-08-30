@@ -59,7 +59,32 @@ public sealed class SqliteLocalDatabaseMigratorTests : IDisposable
         Assert.Equal(3, version);
         Assert.Equal(1, stateTable);
         Assert.Equal(1, inventoryTable);
-        Assert.Equal(3, SqliteLocalDatabaseMigrator.LatestSchemaVersion);
+        Assert.Equal(4, SqliteLocalDatabaseMigrator.LatestSchemaVersion);
+    }
+
+    [Fact]
+    public async Task MigrateAsyncAppliesEventCorrelationSchema()
+    {
+        SqliteLocalDatabaseMigrator migrator = new(_databasePath);
+
+        await migrator.MigrateAsync(CancellationToken.None);
+
+        await using SqliteConnection connection = new($"Data Source={_databasePath}");
+        await connection.OpenAsync();
+
+        int version = await ReadSingleIntAsync(
+            connection,
+            "SELECT version FROM schema_migrations WHERE version = 4;");
+        int sourceTable = await ReadSingleIntAsync(
+            connection,
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'logical_filesystem_event_sources';");
+        int readinessColumn = await ReadSingleIntAsync(
+            connection,
+            "SELECT COUNT(*) FROM pragma_table_info('logical_filesystem_events') WHERE name = 'readiness_observed_length';");
+
+        Assert.Equal(4, version);
+        Assert.Equal(1, sourceTable);
+        Assert.Equal(1, readinessColumn);
     }
 
     [Fact]

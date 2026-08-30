@@ -115,6 +115,79 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
         return ReadWorkflowExecution(reader);
     }
 
+    public async Task<IReadOnlyList<WorkflowExecutionState>> GetRunnableWorkflowExecutionsAsync(
+        DateTimeOffset dueAtUtc,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        if (limit <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(limit), limit, "Limit must be greater than zero.");
+        }
+
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText =
+            """
+            SELECT
+                id,
+                workflow_id,
+                watch_id,
+                logical_event_id,
+                status,
+                created_at_utc,
+                updated_at_utc,
+                started_at_utc,
+                completed_at_utc,
+                retry_count,
+                next_retry_at_utc,
+                last_error
+            FROM workflow_executions
+            WHERE status IN ($pending, $running)
+                OR (status = $waitingForRetry AND next_retry_at_utc IS NOT NULL AND next_retry_at_utc <= $dueAtUtc)
+            ORDER BY created_at_utc, id
+            LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$pending", (int)ExecutionStatus.Pending);
+        command.Parameters.AddWithValue("$running", (int)ExecutionStatus.Running);
+        command.Parameters.AddWithValue("$waitingForRetry", (int)ExecutionStatus.WaitingForRetry);
+        command.Parameters.AddWithValue("$dueAtUtc", SqliteLocalDatabase.FormatDateTime(dueAtUtc));
+        command.Parameters.AddWithValue("$limit", limit);
+
+        List<WorkflowExecutionState> executions = new();
+
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            executions.Add(ReadWorkflowExecution(reader));
+        }
+
+        return executions;
+    }
+
+    public async Task<bool> ExistsForLogicalEventAsync(
+        LogicalFilesystemEventId logicalEventId,
+        CancellationToken cancellationToken)
+    {
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText =
+            """
+            SELECT 1
+            FROM workflow_executions
+            WHERE logical_event_id = $logicalEventId
+            LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$logicalEventId", logicalEventId.ToString());
+
+        object? result = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        return result is not null;
+    }
+
     public async Task UpsertActionExecutionAsync(
         ActionExecutionState execution,
         CancellationToken cancellationToken)

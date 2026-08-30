@@ -1,4 +1,5 @@
 using Labrydor.Domain.Watches;
+using Labrydor.Domain.Watches.Filtering;
 using Labrydor.Domain.Workflows;
 
 namespace Labrydor.Domain.Configuration;
@@ -23,7 +24,8 @@ public sealed record WatchDefinition
         WatchMonitoringMode monitoringMode,
         IReadOnlyList<FilesystemEventKind> eventKinds,
         WorkflowId? workflowId,
-        ConfigurationObjectOwnership ownership)
+        ConfigurationObjectOwnership ownership,
+        IReadOnlyList<WatchFilter>? filters = null)
     {
         Id = id;
         Name = name;
@@ -32,6 +34,7 @@ public sealed record WatchDefinition
         EventKinds = eventKinds;
         WorkflowId = workflowId;
         Ownership = ownership;
+        Filters = filters ?? Array.Empty<WatchFilter>();
     }
 
     public WatchId Id { get; }
@@ -51,4 +54,10 @@ public sealed record WatchDefinition
     public WorkflowId? WorkflowId { get; }
 
     public ConfigurationObjectOwnership Ownership { get; }
+
+    /// <summary>
+    /// Ordered include/exclude filters. An event is eligible only when the filters admit it; when the
+    /// list is empty, all events for the watch are admitted.
+    /// </summary>
+    public IReadOnlyList<WatchFilter> Filters { get; }
 }

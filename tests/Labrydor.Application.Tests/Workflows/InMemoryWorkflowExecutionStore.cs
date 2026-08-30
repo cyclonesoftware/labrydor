@@ -1,0 +1,63 @@
+using Labrydor.Application.Events;
+using Labrydor.Application.Workflows;
+
+namespace Labrydor.Application.Tests.Workflows;
+
+internal sealed class InMemoryWorkflowExecutionStore : IWorkflowExecutionStore
+{
+    public Dictionary<WorkflowExecutionId, WorkflowExecutionState> Workflows { get; } = new();
+
+    public Dictionary<ActionExecutionId, ActionExecutionState> Actions { get; } = new();
+
+    public Task UpsertWorkflowExecutionAsync(WorkflowExecutionState execution, CancellationToken cancellationToken)
+    {
+        Workflows[execution.Id] = execution;
+        return Task.CompletedTask;
+    }
+
+    public Task<WorkflowExecutionState?> GetWorkflowExecutionAsync(
+        WorkflowExecutionId executionId,
+        CancellationToken cancellationToken)
+        => Task.FromResult(Workflows.TryGetValue(executionId, out WorkflowExecutionState? state) ? state : null);
+
+    public Task<IReadOnlyList<WorkflowExecutionState>> GetRunnableWorkflowExecutionsAsync(
+        DateTimeOffset dueAtUtc,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<WorkflowExecutionState> runnable = Workflows.Values
+            .Where(execution => execution.Status is ExecutionStatus.Pending or ExecutionStatus.Running
+                || (execution.Status == ExecutionStatus.WaitingForRetry
+                    && execution.NextRetryAtUtc is { } next
+                    && next <= dueAtUtc))
+            .OrderBy(execution => execution.CreatedAtUtc)
+            .Take(limit)
+            .ToList();
+
+        return Task.FromResult(runnable);
+    }
+
+    public Task<bool> ExistsForLogicalEventAsync(
+        LogicalFilesystemEventId logicalEventId,
+        CancellationToken cancellationToken)
+        => Task.FromResult(Workflows.Values.Any(execution => execution.LogicalEventId == logicalEventId));
+
+    public Task UpsertActionExecutionAsync(ActionExecutionState execution, CancellationToken cancellationToken)
+    {
+        Actions[execution.Id] = execution;
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<ActionExecutionState>> GetActionExecutionsAsync(
+        WorkflowExecutionId workflowExecutionId,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ActionExecutionState> actions = Actions.Values
+            .Where(action => action.WorkflowExecutionId == workflowExecutionId)
+            .OrderBy(action => action.CreatedAtUtc)
+            .ThenBy(action => action.Id.ToString(), StringComparer.Ordinal)
+            .ToList();
+
+        return Task.FromResult(actions);
+    }
+}

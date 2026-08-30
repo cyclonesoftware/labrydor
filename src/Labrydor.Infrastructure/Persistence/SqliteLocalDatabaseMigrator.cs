@@ -5,7 +5,7 @@ namespace Labrydor.Infrastructure.Persistence;
 
 public sealed class SqliteLocalDatabaseMigrator : ILocalDatabaseMigrator
 {
-    public const int LatestSchemaVersion = 3;
+    public const int LatestSchemaVersion = 4;
 
     private readonly string _databasePath;
 
@@ -61,6 +61,11 @@ public sealed class SqliteLocalDatabaseMigrator : ILocalDatabaseMigrator
             if (!appliedVersions.Contains(3))
             {
                 await ApplyMigration0003Async(connection, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (!appliedVersions.Contains(4))
+            {
+                await ApplyMigration0004Async(connection, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (SqliteException exception)
@@ -332,6 +337,65 @@ public sealed class SqliteLocalDatabaseMigrator : ILocalDatabaseMigrator
             VALUES ($version, $appliedAtUtc);
             """;
         versionCommand.Parameters.AddWithValue("$version", 3);
+        versionCommand.Parameters.AddWithValue("$appliedAtUtc", SqliteLocalDatabase.FormatDateTime(DateTimeOffset.UtcNow));
+        await versionCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task ApplyMigration0004Async(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using SqliteTransaction transaction = connection.BeginTransaction();
+
+        await ExecuteNonQueryAsync(
+            connection,
+            transaction,
+            """
+            ALTER TABLE logical_filesystem_events
+            ADD COLUMN correlation_id TEXT NULL;
+
+            ALTER TABLE logical_filesystem_events
+            ADD COLUMN readiness_checked_at_utc TEXT NULL;
+
+            ALTER TABLE logical_filesystem_events
+            ADD COLUMN readiness_observed_length INTEGER NULL;
+
+            ALTER TABLE logical_filesystem_events
+            ADD COLUMN readiness_observed_last_write_utc TEXT NULL;
+
+            ALTER TABLE logical_filesystem_events
+            ADD COLUMN readiness_attempts INTEGER NOT NULL DEFAULT 0;
+
+            ALTER TABLE logical_filesystem_events
+            ADD COLUMN readiness_last_error TEXT NULL;
+
+            CREATE INDEX IF NOT EXISTS ix_logical_filesystem_events_correlation
+            ON logical_filesystem_events(watch_id, correlation_key, status, sequence);
+
+            CREATE TABLE IF NOT EXISTS logical_filesystem_event_sources (
+                logical_event_id TEXT NOT NULL,
+                raw_event_id TEXT NOT NULL,
+                recorded_at_utc TEXT NOT NULL,
+                PRIMARY KEY (logical_event_id, raw_event_id),
+                FOREIGN KEY (logical_event_id) REFERENCES logical_filesystem_events(id),
+                FOREIGN KEY (raw_event_id) REFERENCES filesystem_events(id)
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_logical_filesystem_event_sources_raw
+            ON logical_filesystem_event_sources(raw_event_id);
+            """,
+            cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand versionCommand = connection.CreateCommand();
+        versionCommand.Transaction = transaction;
+        versionCommand.CommandText =
+            """
+            INSERT INTO schema_migrations (version, applied_at_utc)
+            VALUES ($version, $appliedAtUtc);
+            """;
+        versionCommand.Parameters.AddWithValue("$version", 4);
         versionCommand.Parameters.AddWithValue("$appliedAtUtc", SqliteLocalDatabase.FormatDateTime(DateTimeOffset.UtcNow));
         await versionCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 

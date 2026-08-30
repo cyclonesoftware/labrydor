@@ -13,4 +13,10 @@ public sealed record LogicalFilesystemEvent(
     DateTimeOffset ObservedAtUtc,
     DateTimeOffset ReadyAtUtc,
     LogicalFilesystemEventStatus Status,
-    string? CorrelationKey);
+    string? CorrelationKey,
+    string? CorrelationId = null,
+    DateTimeOffset? ReadinessCheckedAtUtc = null,
+    long? ReadinessObservedLength = null,
+    DateTimeOffset? ReadinessObservedLastWriteUtc = null,
+    int ReadinessAttempts = 0,
+    string? ReadinessLastError = null);

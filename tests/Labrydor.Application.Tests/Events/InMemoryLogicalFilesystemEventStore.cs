@@ -1,0 +1,149 @@
+using Labrydor.Application.Events;
+using Labrydor.Domain.Events;
+using Labrydor.Domain.Watches;
+
+namespace Labrydor.Application.Tests.Events;
+
+internal sealed class InMemoryLogicalFilesystemEventStore : ILogicalFilesystemEventStore
+{
+    public Dictionary<LogicalFilesystemEventId, LogicalFilesystemEvent> Events { get; } = new();
+
+    public Dictionary<LogicalFilesystemEventId, List<FilesystemEventId>> SourceRawEventIds { get; } = new();
+
+    public Task UpsertAsync(
+        LogicalFilesystemEvent logicalEvent,
+        CancellationToken cancellationToken)
+    {
+        Events[logicalEvent.Id] = logicalEvent;
+        return Task.CompletedTask;
+    }
+
+    public Task<LogicalFilesystemEvent?> GetAsync(
+        LogicalFilesystemEventId eventId,
+        CancellationToken cancellationToken)
+    {
+        Events.TryGetValue(eventId, out LogicalFilesystemEvent? logicalEvent);
+        return Task.FromResult(logicalEvent);
+    }
+
+    public Task<LogicalFilesystemEvent?> GetPendingByCorrelationKeyAsync(
+        WatchId watchId,
+        string correlationKey,
+        CancellationToken cancellationToken)
+    {
+        LogicalFilesystemEvent? logicalEvent = Events.Values
+            .Where(e => e.WatchId == watchId
+                && e.CorrelationKey == correlationKey
+                && e.Status == LogicalFilesystemEventStatus.Pending)
+            .OrderByDescending(e => e.ReadyAtUtc)
+            .FirstOrDefault();
+
+        return Task.FromResult(logicalEvent);
+    }
+
+    public Task<IReadOnlyList<LogicalFilesystemEvent>> GetPendingReadyCandidatesAsync(
+        DateTimeOffset dueAtUtc,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<LogicalFilesystemEvent> logicalEvents = Events.Values
+            .Where(e => e.Status == LogicalFilesystemEventStatus.Pending && e.ReadyAtUtc <= dueAtUtc)
+            .OrderBy(e => e.ReadyAtUtc)
+            .Take(limit)
+            .ToList();
+
+        return Task.FromResult(logicalEvents);
+    }
+
+    public Task MarkReadyAsync(
+        LogicalFilesystemEventId eventId,
+        DateTimeOffset readyAtUtc,
+        CancellationToken cancellationToken)
+    {
+        Events[eventId] = Events[eventId] with
+        {
+            Status = LogicalFilesystemEventStatus.Ready,
+            ReadyAtUtc = readyAtUtc,
+            ReadinessLastError = null
+        };
+        return Task.CompletedTask;
+    }
+
+    public Task MarkFailedAsync(
+        LogicalFilesystemEventId eventId,
+        string error,
+        CancellationToken cancellationToken)
+    {
+        Events[eventId] = Events[eventId] with
+        {
+            Status = LogicalFilesystemEventStatus.Failed,
+            ReadinessLastError = error
+        };
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<LogicalFilesystemEvent>> GetReadyForDispatchAsync(
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<LogicalFilesystemEvent> logicalEvents = Events.Values
+            .Where(e => e.Status == LogicalFilesystemEventStatus.Ready)
+            .OrderBy(e => e.ObservedAtUtc)
+            .Take(limit)
+            .ToList();
+
+        return Task.FromResult(logicalEvents);
+    }
+
+    public Task MarkDispatchedAsync(
+        LogicalFilesystemEventId eventId,
+        CancellationToken cancellationToken)
+    {
+        Events[eventId] = Events[eventId] with { Status = LogicalFilesystemEventStatus.Dispatched };
+        return Task.CompletedTask;
+    }
+
+    public Task MarkFilteredAsync(
+        LogicalFilesystemEventId eventId,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        Events[eventId] = Events[eventId] with
+        {
+            Status = LogicalFilesystemEventStatus.Filtered,
+            ReadinessLastError = reason
+        };
+        return Task.CompletedTask;
+    }
+
+    public Task AddSourceRawEventAsync(
+        LogicalFilesystemEventId logicalEventId,
+        FilesystemEventId rawEventId,
+        DateTimeOffset recordedAtUtc,
+        CancellationToken cancellationToken)
+    {
+        if (!SourceRawEventIds.TryGetValue(logicalEventId, out List<FilesystemEventId>? sourceIds))
+        {
+            sourceIds = new List<FilesystemEventId>();
+            SourceRawEventIds.Add(logicalEventId, sourceIds);
+        }
+
+        if (!sourceIds.Contains(rawEventId))
+        {
+            sourceIds.Add(rawEventId);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<FilesystemEventId>> GetSourceRawEventIdsAsync(
+        LogicalFilesystemEventId logicalEventId,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<FilesystemEventId> rawEventIds = SourceRawEventIds.TryGetValue(logicalEventId, out List<FilesystemEventId>? sourceIds)
+            ? sourceIds.ToList()
+            : Array.Empty<FilesystemEventId>();
+
+        return Task.FromResult(rawEventIds);
+    }
+}

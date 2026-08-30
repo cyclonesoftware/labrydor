@@ -1,3 +1,5 @@
+using Labrydor.Application.Events;
+
 namespace Labrydor.Application.Workflows;
 
 public interface IWorkflowExecutionStore
@@ -8,6 +10,20 @@ public interface IWorkflowExecutionStore
 
     Task<WorkflowExecutionState?> GetWorkflowExecutionAsync(
         WorkflowExecutionId executionId,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Returns workflow executions that are ready to make progress: pending, already running (resumed
+    /// after a restart), or waiting for a retry whose time has arrived. Oldest first.
+    /// </summary>
+    Task<IReadOnlyList<WorkflowExecutionState>> GetRunnableWorkflowExecutionsAsync(
+        DateTimeOffset dueAtUtc,
+        int limit,
+        CancellationToken cancellationToken);
+
+    /// <summary>True when a workflow execution already exists for the logical event (dispatch dedup).</summary>
+    Task<bool> ExistsForLogicalEventAsync(
+        LogicalFilesystemEventId logicalEventId,
         CancellationToken cancellationToken);
 
     Task UpsertActionExecutionAsync(

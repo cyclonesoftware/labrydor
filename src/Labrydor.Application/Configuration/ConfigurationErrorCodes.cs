@@ -13,6 +13,12 @@ public static class ConfigurationErrorCodes
     public const string WatchRootPathRequired = "watch.rootPath.required";
     public const string WatchEventKindsRequired = "watch.eventKinds.required";
     public const string WatchEventKindsDuplicated = "watch.eventKinds.duplicated";
+    public const string WatchFilterPatternRequired = "watch.filter.pattern.required";
+    public const string WatchFilterRegexInvalid = "watch.filter.regex.invalid";
+    public const string WatchFilterComparisonRequired = "watch.filter.comparison.required";
+    public const string WatchFilterThresholdInvalid = "watch.filter.threshold.invalid";
+    public const string WatchFilterTimestampRequired = "watch.filter.timestamp.required";
+    public const string WatchFilterAttributeRequired = "watch.filter.attribute.required";
 
     public const string WorkflowNameRequired = "workflow.name.required";
     public const string WorkflowActionsRequired = "workflow.actions.required";

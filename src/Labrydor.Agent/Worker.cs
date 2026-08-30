@@ -1,6 +1,7 @@
 using Labrydor.Application.Events;
 using Labrydor.Application.Reconciliation;
 using Labrydor.Application.Runtime;
+using Labrydor.Application.Workflows;
 using Labrydor.Domain.Nodes;
 
 namespace Labrydor.Agent;
@@ -10,25 +11,37 @@ public sealed class Worker : BackgroundService
     private readonly ILogger<Worker> _logger;
     private readonly IFilesystemEventStore _eventStore;
     private readonly FilesystemEventQueueProcessor _queueProcessor;
+    private readonly LogicalFilesystemEventReadinessProcessor _readinessProcessor;
+    private readonly WorkflowDispatcher _workflowDispatcher;
+    private readonly WorkflowExecutionRunner _workflowRunner;
     private readonly WatchReconciliationCoordinator _reconciliationCoordinator;
     private readonly LabrydorRuntimeInfo _runtimeInfo;
     private readonly int _batchSize;
+    private readonly int _readinessBatchSize;
     private readonly TimeSpan _processingInterval;
 
     public Worker(
         ILogger<Worker> logger,
         IFilesystemEventStore eventStore,
         FilesystemEventQueueProcessor queueProcessor,
+        LogicalFilesystemEventReadinessProcessor readinessProcessor,
+        WorkflowDispatcher workflowDispatcher,
+        WorkflowExecutionRunner workflowRunner,
         WatchReconciliationCoordinator reconciliationCoordinator,
+        EventCorrelationOptions eventCorrelationOptions,
         IConfiguration configuration,
         LabrydorRuntimeInfo runtimeInfo)
     {
         _logger = logger;
         _eventStore = eventStore;
         _queueProcessor = queueProcessor;
+        _readinessProcessor = readinessProcessor;
+        _workflowDispatcher = workflowDispatcher;
+        _workflowRunner = workflowRunner;
         _reconciliationCoordinator = reconciliationCoordinator;
         _runtimeInfo = runtimeInfo;
         _batchSize = ReadPositiveInt(configuration, "QueueProcessing:BatchSize", 25);
+        _readinessBatchSize = eventCorrelationOptions.ReadinessBatchSize;
         _processingInterval = TimeSpan.FromSeconds(
             ReadPositiveInt(configuration, "QueueProcessing:IntervalSeconds", 5));
     }
@@ -77,6 +90,22 @@ public sealed class Worker : BackgroundService
                     result.FailedCount);
             }
 
+            LogicalFilesystemEventReadinessResult readinessResult = await _readinessProcessor
+                .ProcessDueAsync(DateTimeOffset.UtcNow, _readinessBatchSize, stoppingToken)
+                .ConfigureAwait(false);
+
+            if (readinessResult.CheckedCount > 0)
+            {
+                _logger.LogInformation(
+                    "Checked logical event readiness with {CheckedCount} checked, {ReadyCount} ready, {DeferredCount} deferred, and {FailedCount} failed",
+                    readinessResult.CheckedCount,
+                    readinessResult.ReadyCount,
+                    readinessResult.DeferredCount,
+                    readinessResult.FailedCount);
+            }
+
+            await RunWorkflowsAsync(stoppingToken).ConfigureAwait(false);
+
             await RunReconciliationAsync(stoppingToken).ConfigureAwait(false);
 
             _logger.LogDebug(
@@ -85,6 +114,38 @@ public sealed class Worker : BackgroundService
                 _runtimeInfo.CreateSnapshot(snapshot.NodeName, snapshot.Components, snapshot.Status).ObservedAtUtc);
 
             await Task.Delay(_processingInterval, stoppingToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task RunWorkflowsAsync(CancellationToken stoppingToken)
+    {
+        WorkflowDispatchResult dispatch = await _workflowDispatcher
+            .DispatchDueAsync(stoppingToken)
+            .ConfigureAwait(false);
+
+        if (dispatch.Considered > 0)
+        {
+            _logger.LogInformation(
+                "Dispatched workflows: {Considered} considered, {Dispatched} dispatched, {Filtered} filtered, {Skipped} skipped, {Failed} failed",
+                dispatch.Considered,
+                dispatch.Dispatched,
+                dispatch.Filtered,
+                dispatch.Skipped,
+                dispatch.Failed);
+        }
+
+        WorkflowRunResult run = await _workflowRunner
+            .RunDueAsync(stoppingToken)
+            .ConfigureAwait(false);
+
+        if (run.Advanced > 0)
+        {
+            _logger.LogInformation(
+                "Advanced workflow executions: {Advanced} advanced, {Succeeded} succeeded, {Failed} failed, {WaitingForRetry} waiting for retry",
+                run.Advanced,
+                run.Succeeded,
+                run.Failed,
+                run.WaitingForRetry);
         }
     }
 

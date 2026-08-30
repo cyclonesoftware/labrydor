@@ -16,13 +16,18 @@ public sealed record WorkflowActionDefinition
         WorkflowActionId id,
         int order,
         string name,
-        WorkflowActionKind kind)
+        WorkflowActionKind kind,
+        IReadOnlyDictionary<string, string>? parameters = null)
     {
         Id = id;
         Order = order;
         Name = name;
         Kind = kind;
+        Parameters = parameters ?? EmptyParameters;
     }
+
+    private static readonly IReadOnlyDictionary<string, string> EmptyParameters =
+        new Dictionary<string, string>(0);
 
     public WorkflowActionId Id { get; }
 
@@ -31,4 +36,11 @@ public sealed record WorkflowActionDefinition
     public string Name { get; }
 
     public WorkflowActionKind Kind { get; }
+
+    /// <summary>
+    /// Action-specific settings (for example source, destination, and overwrite policy for a filesystem
+    /// action). Kept as a neutral string map so the configuration authoring model does not depend on any
+    /// specific action implementation.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Parameters { get; }
 }

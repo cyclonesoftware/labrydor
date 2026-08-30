@@ -89,6 +89,106 @@ public sealed class SqliteWorkflowExecutionStoreTests : IDisposable
         Assert.Equal(actionExecution, storedActions[0]);
     }
 
+    [Fact]
+    public async Task GetRunnableReturnsPendingRunningAndDueRetriesOnly()
+    {
+        SqliteLocalDatabaseMigrator migrator = new(_databasePath);
+        await migrator.MigrateAsync(CancellationToken.None);
+
+        DateTimeOffset now = new(2026, 8, 29, 12, 0, 0, TimeSpan.Zero);
+        SqliteLogicalFilesystemEventStore logicalStore = new(_databasePath);
+        SqliteWorkflowExecutionStore store = new(_databasePath);
+
+        WorkflowExecutionId pending = await SeedExecutionAsync(store, logicalStore, now, ExecutionStatus.Pending, null);
+        WorkflowExecutionId running = await SeedExecutionAsync(store, logicalStore, now, ExecutionStatus.Running, null);
+        WorkflowExecutionId dueRetry = await SeedExecutionAsync(store, logicalStore, now, ExecutionStatus.WaitingForRetry, now.AddMinutes(-1));
+        await SeedExecutionAsync(store, logicalStore, now, ExecutionStatus.WaitingForRetry, now.AddMinutes(10));
+        await SeedExecutionAsync(store, logicalStore, now, ExecutionStatus.Succeeded, null);
+
+        IReadOnlyList<WorkflowExecutionState> runnable = await store
+            .GetRunnableWorkflowExecutionsAsync(now, 50, CancellationToken.None);
+
+        Assert.Equal(3, runnable.Count);
+        Assert.Contains(runnable, execution => execution.Id == pending);
+        Assert.Contains(runnable, execution => execution.Id == running);
+        Assert.Contains(runnable, execution => execution.Id == dueRetry);
+    }
+
+    [Fact]
+    public async Task ExistsForLogicalEventReflectsStoredExecutions()
+    {
+        SqliteLocalDatabaseMigrator migrator = new(_databasePath);
+        await migrator.MigrateAsync(CancellationToken.None);
+
+        DateTimeOffset now = new(2026, 8, 29, 12, 0, 0, TimeSpan.Zero);
+        SqliteLogicalFilesystemEventStore logicalStore = new(_databasePath);
+        SqliteWorkflowExecutionStore store = new(_databasePath);
+
+        LogicalFilesystemEventId used = await SeedLogicalEventAsync(logicalStore, now);
+        await store.UpsertWorkflowExecutionAsync(
+            NewExecution(WorkflowExecutionId.New(), used, now, ExecutionStatus.Pending, null),
+            CancellationToken.None);
+
+        Assert.True(await store.ExistsForLogicalEventAsync(used, CancellationToken.None));
+        Assert.False(await store.ExistsForLogicalEventAsync(LogicalFilesystemEventId.New(), CancellationToken.None));
+    }
+
+    private static async Task<WorkflowExecutionId> SeedExecutionAsync(
+        SqliteWorkflowExecutionStore store,
+        SqliteLogicalFilesystemEventStore logicalStore,
+        DateTimeOffset now,
+        ExecutionStatus status,
+        DateTimeOffset? nextRetryAtUtc)
+    {
+        LogicalFilesystemEventId logicalEventId = await SeedLogicalEventAsync(logicalStore, now);
+        WorkflowExecutionId id = WorkflowExecutionId.New();
+        await store.UpsertWorkflowExecutionAsync(
+            NewExecution(id, logicalEventId, now, status, nextRetryAtUtc),
+            CancellationToken.None);
+        return id;
+    }
+
+    private static async Task<LogicalFilesystemEventId> SeedLogicalEventAsync(
+        SqliteLogicalFilesystemEventStore logicalStore,
+        DateTimeOffset now)
+    {
+        LogicalFilesystemEventId id = LogicalFilesystemEventId.New();
+        await logicalStore.UpsertAsync(
+            new LogicalFilesystemEvent(
+                id,
+                null,
+                WatchId.New(),
+                FilesystemEventKind.FileCreated,
+                @"C:\Incoming\a.csv",
+                null,
+                now,
+                now,
+                LogicalFilesystemEventStatus.Dispatched,
+                "a.csv"),
+            CancellationToken.None);
+        return id;
+    }
+
+    private static WorkflowExecutionState NewExecution(
+        WorkflowExecutionId id,
+        LogicalFilesystemEventId logicalEventId,
+        DateTimeOffset now,
+        ExecutionStatus status,
+        DateTimeOffset? nextRetryAtUtc)
+        => new(
+            id,
+            WorkflowId.New(),
+            WatchId.New(),
+            logicalEventId,
+            status,
+            now,
+            now,
+            status == ExecutionStatus.Pending ? null : now,
+            null,
+            0,
+            nextRetryAtUtc,
+            null);
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();
