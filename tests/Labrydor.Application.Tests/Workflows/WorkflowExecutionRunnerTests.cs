@@ -84,6 +84,76 @@ public sealed class WorkflowExecutionRunnerTests
         Assert.Equal(1, second.Succeeded);
         Assert.Equal(ExecutionStatus.Succeeded, harness.Execution().Status);
         Assert.Equal(new[] { 1, 2 }, executor.Attempts);
+        Assert.Equal(2, executor.AttemptTokens.Distinct(StringComparer.Ordinal).Count());
+    }
+
+    [Fact]
+    public async Task CrashAfterEffectReplaysWithSameTokenWithoutDuplicatingKeyedEffect()
+    {
+        Harness harness = new();
+        harness.Configure(WorkflowTestConfiguration.Action(1, WorkflowActionKind.HttpRequest));
+        await harness.DispatchAsync();
+
+        HashSet<string> observedTokens = new(StringComparer.Ordinal);
+        int externalEffects = 0;
+        FakeWorkflowActionExecutor executor = new(WorkflowActionKind.HttpRequest, (context, _) =>
+        {
+            if (observedTokens.Add(context.AttemptToken))
+            {
+                externalEffects++;
+            }
+
+            return Task.FromResult(WorkflowActionResult.Succeeded("Accepted"));
+        });
+        WorkflowExecutionRunner runner = harness.BuildRunner(executor);
+        harness.Executions.ThrowOnNextSucceededActionUpsert = true;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => runner.RunDueAsync(CancellationToken.None));
+        ActionExecutionState orphaned = Assert.Single(harness.Executions.Actions.Values);
+        Assert.Equal(ExecutionStatus.Running, orphaned.Status);
+        Assert.False(string.IsNullOrWhiteSpace(orphaned.AttemptToken));
+
+        WorkflowRunResult replay = await runner.RunDueAsync(CancellationToken.None);
+
+        Assert.Equal(1, replay.Succeeded);
+        Assert.Equal(1, externalEffects);
+        Assert.Equal(2, executor.AttemptTokens.Count);
+        Assert.Single(executor.AttemptTokens.Distinct(StringComparer.Ordinal));
+        Assert.Equal(orphaned.AttemptToken, harness.Executions.Actions.Values.Single().AttemptToken);
+    }
+
+    [Fact]
+    public async Task StartupRecoveryRequeuesWorkflowButSuppressesStartedProcessReplay()
+    {
+        Harness harness = new();
+        harness.Configure(WorkflowTestConfiguration.Action(1, WorkflowActionKind.ExecuteProcess));
+        await harness.DispatchAsync();
+
+        WorkflowExecutionState workflow = harness.Execution();
+        harness.Executions.Workflows[workflow.Id] = workflow with { Status = ExecutionStatus.Running };
+        ActionExecutionState action = Assert.Single(harness.Executions.Actions.Values);
+        harness.Executions.Actions[action.Id] = action with
+        {
+            Status = ExecutionStatus.Running,
+            Attempt = 1,
+            AttemptToken = "stable-token",
+            EffectStartedAtUtc = Now
+        };
+
+        int recovered = await harness.Executions.RecoverOrphanedExecutionsAsync(Now.AddMinutes(1), CancellationToken.None);
+        FakeWorkflowActionExecutor executor = FakeWorkflowActionExecutor.Always(
+            WorkflowActionKind.ExecuteProcess,
+            WorkflowActionResult.Succeeded("Ran"));
+
+        WorkflowRunResult result = await harness.BuildRunner(executor).RunDueAsync(CancellationToken.None);
+
+        Assert.Equal(1, recovered);
+        Assert.Equal(1, result.Failed);
+        Assert.Empty(executor.Attempts);
+        ActionExecutionState suppressed = Assert.Single(harness.Executions.Actions.Values);
+        Assert.Equal(ExecutionStatus.Failed, suppressed.Status);
+        Assert.Equal("CrashReplaySuppressed", suppressed.ResultCode);
+        Assert.Equal("stable-token", suppressed.AttemptToken);
     }
 
     [Fact]

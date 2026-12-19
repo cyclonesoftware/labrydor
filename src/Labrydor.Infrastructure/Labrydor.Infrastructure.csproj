@@ -1,6 +1,10 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Labrydor.Infrastructure.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Labrydor.Domain\Labrydor.Domain.csproj" />
     <ProjectReference Include="..\Labrydor.Application\Labrydor.Application.csproj" />
   </ItemGroup>

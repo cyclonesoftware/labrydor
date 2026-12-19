@@ -18,6 +18,10 @@ public sealed class SmtpEmailSender : IEmailSender
             Subject = request.Subject,
             Body = request.Body
         };
+        if (!string.IsNullOrWhiteSpace(request.IdempotencyToken))
+        {
+            message.Headers.Add("X-Labrydor-Idempotency-Key", request.IdempotencyToken);
+        }
 
         using SmtpClient client = new(request.SmtpHost, request.SmtpPort)
         {

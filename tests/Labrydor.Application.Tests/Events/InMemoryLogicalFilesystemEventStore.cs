@@ -1,4 +1,5 @@
 using Labrydor.Application.Events;
+using Labrydor.Application.History;
 using Labrydor.Domain.Events;
 using Labrydor.Domain.Watches;
 
@@ -9,6 +10,17 @@ internal sealed class InMemoryLogicalFilesystemEventStore : ILogicalFilesystemEv
     public Dictionary<LogicalFilesystemEventId, LogicalFilesystemEvent> Events { get; } = new();
 
     public Dictionary<LogicalFilesystemEventId, List<FilesystemEventId>> SourceRawEventIds { get; } = new();
+
+    public async Task SaveCorrelationAsync(LogicalFilesystemEvent logicalEvent, FilesystemEventId rawEventId,
+        DateTimeOffset recordedAtUtc, CancellationToken cancellationToken)
+    {
+        LogicalFilesystemEvent? associated = await GetBySourceRawEventIdAsync(rawEventId, cancellationToken);
+        if (associated is null)
+        {
+            await UpsertAsync(logicalEvent, cancellationToken);
+        }
+        await AddSourceRawEventAsync(associated?.Id ?? logicalEvent.Id, rawEventId, recordedAtUtc, cancellationToken);
+    }
 
     public Task UpsertAsync(
         LogicalFilesystemEvent logicalEvent,
@@ -152,6 +164,52 @@ internal sealed class InMemoryLogicalFilesystemEventStore : ILogicalFilesystemEv
         CancellationToken cancellationToken)
         => Task.FromResult<IReadOnlyList<LogicalFilesystemEvent>>(
             Events.Values.OrderByDescending(e => e.ObservedAtUtc).Take(limit).ToList());
+
+    public Task<HistoryPage<LogicalFilesystemEvent>> QueryAsync(
+        LogicalEventHistoryQuery query,
+        CancellationToken cancellationToken)
+    {
+        IEnumerable<LogicalFilesystemEvent> filtered = Events.Values;
+        if (query.WatchId is { } watchId)
+        {
+            filtered = filtered.Where(e => e.WatchId == watchId);
+        }
+
+        if (query.Status is { } status)
+        {
+            filtered = filtered.Where(e => e.Status == status);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.PathContains))
+        {
+            filtered = filtered.Where(e => e.Path.Contains(query.PathContains, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (query.FromUtc is { } fromUtc)
+        {
+            filtered = filtered.Where(e => e.ObservedAtUtc >= fromUtc);
+        }
+
+        if (query.ToUtc is { } toUtc)
+        {
+            filtered = filtered.Where(e => e.ObservedAtUtc <= toUtc);
+        }
+
+        int page = Math.Max(1, query.Page);
+        int pageSize = Math.Clamp(query.PageSize, 1, 500);
+        List<LogicalFilesystemEvent> items = filtered
+            .OrderByDescending(e => e.ObservedAtUtc)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize + 1)
+            .ToList();
+        bool hasMore = items.Count > pageSize;
+        if (hasMore)
+        {
+            items.RemoveAt(items.Count - 1);
+        }
+
+        return Task.FromResult(new HistoryPage<LogicalFilesystemEvent>(items, page, pageSize, hasMore));
+    }
 
     public Task<LogicalFilesystemEvent?> GetBySourceRawEventIdAsync(
         FilesystemEventId rawEventId,

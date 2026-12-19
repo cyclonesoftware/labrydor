@@ -78,6 +78,7 @@ parsing free text:
 | trapError | `.3.6` | Error or finding message |
 | trapStatus | `.3.7` | Status name (`Warning`, `Failed`, queue pressure, event kind) |
 | trapCorrelationId | `.3.8` | Logical event correlation id when relevant |
+| trapIdempotencyToken | `.3.9` | Stable action-attempt token for receiver-side duplicate suppression |
 
 Community strings and SNMPv3 authentication/privacy secrets are stored as local secret
 references (`secret://name`). They are never written to logs, trap payloads, or

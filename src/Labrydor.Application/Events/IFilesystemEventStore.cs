@@ -6,6 +6,9 @@ public interface IFilesystemEventStore
 {
     Task InitializeAsync(CancellationToken cancellationToken);
 
+    /// <summary>Requeues abandoned claims. Call once at startup under exclusive database ownership.</summary>
+    Task<int> RecoverProcessingAsync(CancellationToken cancellationToken);
+
     Task<DurableFilesystemEvent> EnqueueAsync(
         NewFilesystemEvent filesystemEvent,
         CancellationToken cancellationToken);
@@ -36,5 +39,9 @@ public interface IFilesystemEventStore
     /// <summary>Returns the most recently recorded raw events, newest first, for local history.</summary>
     Task<IReadOnlyList<DurableFilesystemEvent>> GetRecentAsync(
         int limit,
+        CancellationToken cancellationToken);
+
+    Task<History.HistoryPage<DurableFilesystemEvent>> QueryAsync(
+        History.RawEventHistoryQuery query,
         CancellationToken cancellationToken);
 }

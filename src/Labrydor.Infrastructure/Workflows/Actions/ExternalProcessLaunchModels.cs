@@ -5,7 +5,8 @@ internal sealed record ExternalProcessLaunchRequest(
     IReadOnlyList<string> Arguments,
     string? WorkingDirectory,
     IReadOnlyDictionary<string, string> Environment,
-    int OutputLimitChars);
+    int OutputLimitChars,
+    string? RawArguments = null);
 
 internal sealed record ExternalProcessLaunchResult(
     int ExitCode,

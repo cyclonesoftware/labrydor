@@ -14,7 +14,8 @@ public sealed record SftpRequest(
     string? Password,
     SftpDirection Direction,
     string LocalPath,
-    string RemotePath);
+    string RemotePath,
+    string? IdempotencyToken = null);
 
 /// <summary>
 /// Performs an SFTP transfer through a replaceable transport implementation. The executor reports a

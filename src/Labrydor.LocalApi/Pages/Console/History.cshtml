@@ -1,0 +1,84 @@
+@page "/console/history"
+@model Labrydor.LocalApi.Pages.Console.HistoryModel
+@{
+    ViewData["Title"] = "History";
+}
+
+<h1>History</h1>
+<form method="get" class="panel stack">
+    <div class="grid">
+        <label>
+            View
+            <select asp-for="ViewKind">
+                <option value="raw">Raw events</option>
+                <option value="logical">Logical events</option>
+                <option value="workflows">Workflow executions</option>
+            </select>
+        </label>
+        <label>
+            Watch ID
+            <input asp-for="WatchId" />
+        </label>
+        <label>
+            Status
+            <input asp-for="Status" />
+        </label>
+        <label>
+            Path contains
+            <input asp-for="PathContains" />
+        </label>
+        <label>
+            From UTC
+            <input asp-for="FromUtc" type="datetime-local" />
+        </label>
+        <label>
+            To UTC
+            <input asp-for="ToUtc" type="datetime-local" />
+        </label>
+    </div>
+    <div class="row">
+        <button class="primary" type="submit">Search</button>
+        <a class="button" href="/console/history">Clear</a>
+    </div>
+</form>
+
+@if (!string.IsNullOrWhiteSpace(Model.Message))
+{
+    <div class="message error" style="margin-top:14px">@Model.Message</div>
+}
+
+<div class="panel" style="margin-top:14px">
+    <h2>@Model.Title</h2>
+    <table>
+        <thead>
+            <tr>
+                @foreach (string heading in Model.Headings)
+                {
+                    <th>@heading</th>
+                }
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var row in Model.Rows)
+            {
+                <tr>
+                    @foreach (string cell in row)
+                    {
+                        <td>@cell</td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+    <div class="row" style="margin-top:12px">
+        @if (Model.PageNumber > 1)
+        {
+            <a class="button" href="@Model.PageLink(Model.PageNumber - 1)">Previous</a>
+        }
+        <span class="muted">Page @Model.PageNumber</span>
+        @if (Model.HasMore)
+        {
+            <a class="button" href="@Model.PageLink(Model.PageNumber + 1)">Next</a>
+        }
+    </div>
+</div>

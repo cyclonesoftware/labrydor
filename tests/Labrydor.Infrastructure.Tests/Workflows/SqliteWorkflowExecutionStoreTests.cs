@@ -72,7 +72,9 @@ public sealed class SqliteWorkflowExecutionStoreTests : IDisposable
             2,
             createdAtUtc.AddMinutes(5),
             "E_TEMP",
-            "locked file");
+            "locked file",
+            "attempt-token",
+            createdAtUtc.AddSeconds(30));
 
         SqliteWorkflowExecutionStore firstStore = new(_databasePath);
         await firstStore.UpsertWorkflowExecutionAsync(workflowExecution, CancellationToken.None);
@@ -112,6 +114,50 @@ public sealed class SqliteWorkflowExecutionStoreTests : IDisposable
         Assert.Contains(runnable, execution => execution.Id == pending);
         Assert.Contains(runnable, execution => execution.Id == running);
         Assert.Contains(runnable, execution => execution.Id == dueRetry);
+    }
+
+    [Fact]
+    public async Task RecoverOrphanedExecutionRequeuesWorkflowAndPreservesActionToken()
+    {
+        SqliteLocalDatabaseMigrator migrator = new(_databasePath);
+        await migrator.MigrateAsync(CancellationToken.None);
+
+        DateTimeOffset now = new(2026, 9, 5, 12, 0, 0, TimeSpan.Zero);
+        SqliteLogicalFilesystemEventStore logicalStore = new(_databasePath);
+        SqliteWorkflowExecutionStore store = new(_databasePath);
+        WorkflowExecutionId executionId = await SeedExecutionAsync(
+            store,
+            logicalStore,
+            now,
+            ExecutionStatus.Running,
+            null);
+        ActionExecutionState action = new(
+            ActionExecutionId.New(),
+            executionId,
+            WorkflowActionId.New(),
+            ExecutionStatus.Running,
+            now,
+            now,
+            now,
+            null,
+            1,
+            null,
+            null,
+            null,
+            "stable-token",
+            now);
+        await store.UpsertActionExecutionAsync(action, CancellationToken.None);
+
+        int recovered = await store.RecoverOrphanedExecutionsAsync(now.AddMinutes(1), CancellationToken.None);
+        WorkflowExecutionState? workflow = await store.GetWorkflowExecutionAsync(executionId, CancellationToken.None);
+        ActionExecutionState storedAction = Assert.Single(
+            await store.GetActionExecutionsAsync(executionId, CancellationToken.None));
+
+        Assert.Equal(1, recovered);
+        Assert.Equal(ExecutionStatus.Pending, workflow!.Status);
+        Assert.Equal(ExecutionStatus.Running, storedAction.Status);
+        Assert.Equal("stable-token", storedAction.AttemptToken);
+        Assert.Equal(now, storedAction.EffectStartedAtUtc);
     }
 
     [Fact]

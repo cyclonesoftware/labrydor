@@ -42,4 +42,16 @@ public sealed class LocalRequestAuthorizer
             ? LocalAuthorizationResult.Allowed(principal)
             : LocalAuthorizationResult.Forbidden(principal);
     }
+
+    public LocalAuthorizationResult Authorize(LocalPrincipal? principal, LocalPermission permission)
+    {
+        if (principal is null)
+        {
+            return LocalAuthorizationResult.Unauthenticated;
+        }
+
+        return LocalAuthorizationPolicy.IsAuthorized(principal.Role, permission)
+            ? LocalAuthorizationResult.Allowed(principal)
+            : LocalAuthorizationResult.Forbidden(principal);
+    }
 }

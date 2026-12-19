@@ -55,7 +55,8 @@ public sealed class SendEmailActionExecutor : IWorkflowActionExecutor
             NetworkActionParameters.GetInt(context.Action, NetworkActionParameters.SmtpPort, 25),
             NetworkActionParameters.GetBool(context.Action, NetworkActionParameters.SmtpUseSsl, true),
             NetworkActionParameters.Get(context.Action, NetworkActionParameters.SmtpUsername),
-            password);
+            password,
+            context.AttemptToken);
 
         try
         {

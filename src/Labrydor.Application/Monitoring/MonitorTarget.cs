@@ -1,3 +1,4 @@
+using Labrydor.Domain.Configuration;
 using Labrydor.Domain.Watches;
 
 namespace Labrydor.Application.Monitoring;
@@ -44,6 +45,17 @@ public sealed record MonitorTarget
     public IReadOnlyCollection<FilesystemEventKind> EventKinds { get; }
 
     public static MonitorTarget ForWatch(Watch watch)
+    {
+        ArgumentNullException.ThrowIfNull(watch);
+
+        return new MonitorTarget(
+            watch.Id,
+            watch.RootPath,
+            watch.MonitoringMode,
+            watch.EventKinds);
+    }
+
+    public static MonitorTarget ForDefinition(WatchDefinition watch)
     {
         ArgumentNullException.ThrowIfNull(watch);
 

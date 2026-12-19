@@ -16,9 +16,12 @@ public sealed class MoveFileActionExecutor : IWorkflowActionExecutor
 
     private static WorkflowActionResult Run(WorkflowActionContext context)
     {
-        if (FilesystemActionSupport.ResolveSourceFile(context, out string source) is { } sourceError)
+        if (FilesystemActionSupport.ResolveWithinRoot(
+                context.WatchRootPath,
+                FilesystemActionSupport.SourceCandidate(context),
+                out string source) is { } sourcePathError)
         {
-            return sourceError;
+            return sourcePathError;
         }
 
         if (FilesystemActionSupport.ResolveDestinationFile(context, Path.GetFileName(source), out string destination, out _) is { } destError)
@@ -30,7 +33,27 @@ public sealed class MoveFileActionExecutor : IWorkflowActionExecutor
 
         try
         {
-            if (File.Exists(destination))
+            using ActionFileSystem fileSystem = new();
+            if (!fileSystem.FileExists(source))
+            {
+                if (context.IsCrashReplay && fileSystem.FileExists(destination))
+                {
+                    return WorkflowActionResult.Succeeded(
+                        FilesystemActionResultCodes.AlreadyMoved,
+                        $"Source is absent and destination '{destination}' exists for replay token '{context.AttemptToken}'; the move is already complete.");
+                }
+
+                return WorkflowActionResult.Permanent(
+                    FilesystemActionResultCodes.SourceMissing,
+                    $"Source file '{source}' does not exist.");
+            }
+
+            if (FilesystemActionSupport.BlockIfReparse(source) is { } reparseError)
+            {
+                return reparseError;
+            }
+
+            if (fileSystem.FileExists(destination))
             {
                 switch (policy)
                 {
@@ -43,8 +66,8 @@ public sealed class MoveFileActionExecutor : IWorkflowActionExecutor
                 }
             }
 
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Move(source, destination, overwrite: policy == OverwritePolicy.Overwrite);
+            fileSystem.CreateDirectory(Path.GetDirectoryName(destination)!);
+            fileSystem.MoveFile(source, destination, overwrite: policy == OverwritePolicy.Overwrite);
 
             return WorkflowActionResult.Succeeded(FilesystemActionResultCodes.Moved, $"Moved to '{destination}'.");
         }

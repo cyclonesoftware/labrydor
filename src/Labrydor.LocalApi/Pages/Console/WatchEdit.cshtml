@@ -1,0 +1,53 @@
+@page "/console/watches/edit"
+@model Labrydor.LocalApi.Pages.Console.WatchEditModel
+@{
+    ViewData["Title"] = "Edit watch";
+}
+
+<h1>@Model.Heading</h1>
+@if (!string.IsNullOrWhiteSpace(Model.Message))
+{
+    <div class="message @(Model.IsError ? "error" : "")">@Model.Message</div>
+}
+
+<form method="post" class="panel stack">
+    <input type="hidden" asp-for="Id" />
+    <input type="hidden" asp-for="ExpectedVersion" />
+    <div class="grid">
+        <label>
+            Name
+            <input asp-for="Name" />
+        </label>
+        <label>
+            Root path
+            <input asp-for="RootPath" />
+        </label>
+        <label>
+            Monitoring mode
+            <select asp-for="MonitoringMode" asp-items="Model.MonitoringModes"></select>
+        </label>
+        <label>
+            Workflow
+            <select asp-for="WorkflowId" asp-items="Model.WorkflowOptions"></select>
+        </label>
+        <label>
+            Event kinds
+            <input asp-for="EventKinds" />
+        </label>
+    </div>
+    <label>
+        Filters
+        <textarea asp-for="FiltersText"></textarea>
+    </label>
+    <p class="muted">Filter lines use: effect|kind|pattern|comparison|threshold|timestampUtc|attribute. Excludes are evaluated first; if any include exists, at least one include must match.</p>
+    <div class="row">
+        <button class="primary" type="submit">Apply changes</button>
+        <button type="submit" asp-page-handler="TestAccess">Test folder access</button>
+        <button type="submit" asp-page-handler="TestFilter">Test sample path</button>
+        <a class="button" href="/console/watches">Back</a>
+    </div>
+    <label>
+        Sample path
+        <input asp-for="SamplePath" />
+    </label>
+</form>

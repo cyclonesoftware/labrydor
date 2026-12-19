@@ -21,6 +21,14 @@ public interface IWorkflowExecutionStore
         int limit,
         CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Requeues workflow rows left running by a previous process. Running action rows retain their
+    /// attempt token and effect marker so the runner can apply the action kind's crash-replay policy.
+    /// </summary>
+    Task<int> RecoverOrphanedExecutionsAsync(
+        DateTimeOffset recoveredAtUtc,
+        CancellationToken cancellationToken);
+
     /// <summary>True when a workflow execution already exists for the logical event (dispatch dedup).</summary>
     Task<bool> ExistsForLogicalEventAsync(
         LogicalFilesystemEventId logicalEventId,
@@ -29,6 +37,10 @@ public interface IWorkflowExecutionStore
     /// <summary>Returns the most recently updated workflow executions, newest first, for local history.</summary>
     Task<IReadOnlyList<WorkflowExecutionState>> GetRecentWorkflowExecutionsAsync(
         int limit,
+        CancellationToken cancellationToken);
+
+    Task<History.HistoryPage<WorkflowExecutionState>> QueryWorkflowExecutionsAsync(
+        History.WorkflowExecutionHistoryQuery query,
         CancellationToken cancellationToken);
 
     Task UpsertActionExecutionAsync(

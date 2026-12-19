@@ -9,3 +9,6 @@ coverage/
 *.nupkg
 *.snupkg
 .ignore/
+
+# Local Agent runtime state (database, credentials, logs). Never commit.
+.labrydor-dev/

@@ -9,4 +9,5 @@ public sealed record LocalCredential(
     LocalRole Role,
     string TokenHash,
     string Salt,
-    DateTimeOffset CreatedAtUtc);
+    DateTimeOffset CreatedAtUtc,
+    LocalCredentialKind Kind = LocalCredentialKind.ApiToken);

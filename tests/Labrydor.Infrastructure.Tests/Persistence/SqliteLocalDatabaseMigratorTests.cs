@@ -87,6 +87,45 @@ public sealed class SqliteLocalDatabaseMigratorTests : IDisposable
     }
 
     [Fact]
+    public async Task MigrateAsyncAppliesConfigurationPackageSchema()
+    {
+        SqliteLocalDatabaseMigrator migrator = new(_databasePath);
+
+        await migrator.MigrateAsync(CancellationToken.None);
+        await migrator.MigrateAsync(CancellationToken.None);
+
+        await using SqliteConnection connection = new($"Data Source={_databasePath}");
+        await connection.OpenAsync();
+
+        int version = await ReadSingleIntAsync(
+            connection,
+            "SELECT version FROM schema_migrations WHERE version = 8;");
+        int tableCount = await ReadSingleIntAsync(
+            connection,
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'configuration_packages';");
+        int credentialKindColumn = await ReadSingleIntAsync(
+            connection,
+            "SELECT COUNT(*) FROM pragma_table_info('local_credentials') WHERE name = 'credential_kind';");
+        int schemaEleven = await ReadSingleIntAsync(
+            connection,
+            "SELECT version FROM schema_migrations WHERE version = 11;");
+        int attemptTokenColumn = await ReadSingleIntAsync(
+            connection,
+            "SELECT COUNT(*) FROM pragma_table_info('action_executions') WHERE name = 'attempt_token';");
+        int retentionStateTable = await ReadSingleIntAsync(
+            connection,
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'retention_state';");
+
+        Assert.Equal(8, version);
+        Assert.Equal(1, tableCount);
+        Assert.Equal(1, credentialKindColumn);
+        Assert.Equal(11, schemaEleven);
+        Assert.Equal(1, attemptTokenColumn);
+        Assert.Equal(1, retentionStateTable);
+        Assert.Equal(11, SqliteLocalDatabaseMigrator.LatestSchemaVersion);
+    }
+
+    [Fact]
     public async Task MigrateAsyncFailsWhenDatabaseHasFutureSchemaVersion()
     {
         await using SqliteConnection connection = new($"Data Source={_databasePath}");

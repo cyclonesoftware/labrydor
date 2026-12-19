@@ -10,6 +10,11 @@ internal static class FilesystemActionResultCodes
     public const string DirectoryCreated = "DirectoryCreated";
     public const string Archived = "Archived";
     public const string Extracted = "Extracted";
+    public const string AlreadyCopied = "AlreadyCopied";
+    public const string AlreadyMoved = "AlreadyMoved";
+    public const string AlreadyRenamed = "AlreadyRenamed";
+    public const string AlreadyArchived = "AlreadyArchived";
+    public const string AlreadyExtracted = "AlreadyExtracted";
 
     public const string Skipped = "Skipped";
     public const string SourceMissing = "SourceMissing";

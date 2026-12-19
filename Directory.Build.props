@@ -6,5 +6,16 @@
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisLevel>latest</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+
+    <!--
+      Dependency advisory gate. Restore checks every direct and transitive package against the NuGet
+      advisory database; with TreatWarningsAsErrors a moderate, high, or critical advisory (NU1902-NU1904)
+      fails the build locally and in CI. NU1900 (advisory data unreachable) stays a warning so an offline
+      build from a warm package cache still works; CI runs online, so the gate is enforced there.
+    -->
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>moderate</NuGetAuditLevel>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900</WarningsNotAsErrors>
   </PropertyGroup>
 </Project>

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Sustained soak harness. Not a unit-test project: it launches the real Agent host as a child process,
+    drives a watch with a steady file stream plus bursts (and optional hard kills), samples resource use,
+    and verifies end-to-end delivery. See docs/operations/soak-testing.md.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.19" />
+  </ItemGroup>
+
+</Project>

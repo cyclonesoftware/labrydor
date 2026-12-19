@@ -10,7 +10,8 @@ public sealed record EmailRequest(
     int SmtpPort,
     bool UseSsl,
     string? Username,
-    string? Password);
+    string? Password,
+    string? IdempotencyToken = null);
 
 /// <summary>Sends email. Abstracted so the executor can be tested without a live SMTP server.</summary>
 public interface IEmailSender

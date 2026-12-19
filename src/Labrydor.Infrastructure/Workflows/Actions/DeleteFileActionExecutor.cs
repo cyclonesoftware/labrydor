@@ -16,7 +16,7 @@ public sealed class DeleteFileActionExecutor : IWorkflowActionExecutor
 
     private static WorkflowActionResult Run(WorkflowActionContext context)
     {
-        if (FilesystemActionSupport.ResolveWithinRoot(context.WatchRootPath, FilesystemActionSupport.SourceCandidate(context), out string source) is { } pathError)
+        if (FilesystemActionSupport.ResolveWithinRoot(context.WatchRootPath, DeleteCandidate(context), out string source) is { } pathError)
         {
             return pathError;
         }
@@ -28,12 +28,13 @@ public sealed class DeleteFileActionExecutor : IWorkflowActionExecutor
 
         try
         {
-            if (!File.Exists(source))
+            using ActionFileSystem fileSystem = new();
+            if (!fileSystem.FileExists(source))
             {
                 return WorkflowActionResult.Succeeded(FilesystemActionResultCodes.Skipped, $"File '{source}' is already absent.");
             }
 
-            File.Delete(source);
+            fileSystem.DeleteFile(source);
             return WorkflowActionResult.Succeeded(FilesystemActionResultCodes.Deleted, $"Deleted '{source}'.");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -41,4 +42,13 @@ public sealed class DeleteFileActionExecutor : IWorkflowActionExecutor
             return FilesystemActionSupport.MapException(exception);
         }
     }
+
+    /// <summary>
+    /// The file to delete: the "path" parameter the console stores for this action, then a legacy "source"
+    /// parameter, then the triggering file. Honoring "path" matters: ignoring it would delete the trigger
+    /// instead of the file the administrator named.
+    /// </summary>
+    private static string DeleteCandidate(WorkflowActionContext context)
+        => FilesystemActionSupport.GetPathParameter(context, FilesystemActionParameters.Path)
+            ?? FilesystemActionSupport.SourceCandidate(context);
 }

@@ -36,6 +36,24 @@ public sealed class UsnJournalFilesystemMonitorTests : IDisposable
     }
 
     [Fact]
+    public void UsnMonitorDeclinesTargetWhenJournalCannotBeOpened()
+    {
+        // A non-administrator service account gets "Access is denied" opening the volume. Declining lets
+        // automatic selection fall back to ReadDirectoryChangesW instead of failing every cycle.
+        if (!OperatingSystem.IsWindows() || new DriveInfo(Path.GetPathRoot(_rootDirectory)!).DriveFormat is not ("NTFS" or "ReFS"))
+        {
+            return;
+        }
+
+        UsnJournalFilesystemMonitor monitor = CreateMonitor();
+        Assert.True(monitor.CanMonitor(Target(_rootDirectory)));
+
+        _reader.QueryException = new UsnJournalUnavailableException("USN journal operation failed: Access is denied.");
+
+        Assert.False(monitor.CanMonitor(Target(_rootDirectory)));
+    }
+
+    [Fact]
     public async Task FirstCyclePersistsCurrentNextUsnAsBaselineWithoutEvents()
     {
         UsnJournalScanCycle cycle = NewCycle(new RecordingRawFilesystemEventSink());

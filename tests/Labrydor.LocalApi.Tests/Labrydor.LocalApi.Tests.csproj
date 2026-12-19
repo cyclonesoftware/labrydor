@@ -17,7 +17,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Labrydor.LocalApi\Labrydor.LocalApi.csproj" />
+    <!-- Test against the real shipping host: the Agent process composes the Local API + console in-process
+         and owns the database. Labrydor.LocalApi is now a library with no Program of its own. -->
+    <ProjectReference Include="..\..\src\Labrydor.Agent\Labrydor.Agent.csproj" />
   </ItemGroup>
 
 </Project>

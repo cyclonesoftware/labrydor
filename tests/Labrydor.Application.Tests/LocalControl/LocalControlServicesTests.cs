@@ -1,5 +1,6 @@
 using Labrydor.Application.Configuration;
 using Labrydor.Application.LocalControl;
+using Labrydor.Application.Monitoring;
 using Labrydor.Application.Security;
 using Labrydor.Application.Tests.Reconciliation;
 using Labrydor.Application.Tests.Security;
@@ -41,16 +42,19 @@ public sealed class LocalControlServicesTests
     {
         InMemoryWatchControlStore store = new();
         RecordingAuditWriter audit = new();
-        WatchControlService service = new(store, audit, new MutableClock(Now));
+        RecordingWatchSessions sessions = new();
+        WatchControlService service = new(store, audit, new MutableClock(Now), sessions);
         WatchId watchId = WatchId.New();
 
         await service.PauseAsync(watchId, "operator", CancellationToken.None);
         Assert.True(store.States[watchId].Paused);
         Assert.Contains(audit.Records, r => r.Action == AuditActions.WatchPaused && r.Target == watchId.ToString());
+        Assert.Contains(sessions.Paused, id => id == watchId);
 
         await service.ResumeAsync(watchId, "operator", CancellationToken.None);
         Assert.False(store.States[watchId].Paused);
         Assert.Contains(audit.Records, r => r.Action == AuditActions.WatchResumed);
+        Assert.Contains(sessions.Resumed, id => id == watchId);
     }
 
     [Fact]
@@ -62,12 +66,14 @@ public sealed class LocalControlServicesTests
         MutableClock clock = new(Now);
         RecordingAuditWriter audit = new();
 
+        RecordingWatchSessions sessions = new();
         LocalConfigurationService service = new(
             new EffectiveConfigurationReader(source, authority),
             validator,
             new ConfigurationStager(validator, authority, source, clock),
             new ConfigurationActivator(source, clock),
-            audit);
+            audit,
+            sessions);
 
         ConfigurationPackage package = BuildPackage();
 
@@ -81,6 +87,7 @@ public sealed class LocalControlServicesTests
 
         EffectiveConfiguration effective = await service.GetEffectiveAsync(CancellationToken.None);
         Assert.Equal(1, effective.Version!.Value.Value);
+        Assert.Equal(1, sessions.ApplyCount);
     }
 
     private static ConfigurationPackage BuildPackage()
@@ -92,5 +99,36 @@ public sealed class LocalControlServicesTests
             new ConfigurationVersion(1),
             new[] { WorkflowTestConfiguration.Watch(watchId, workflowId) },
             new[] { WorkflowTestConfiguration.Workflow(workflowId, WorkflowTestConfiguration.Action(1, WorkflowActionKind.WriteStructuredLog)) });
+    }
+
+    private sealed class RecordingWatchSessions : IWatchSessionManager
+    {
+        public int ApplyCount { get; private set; }
+
+        public List<WatchId> Paused { get; } = new();
+
+        public List<WatchId> Resumed { get; } = new();
+
+        public Task ApplyActiveConfigurationAsync(CancellationToken cancellationToken)
+        {
+            ApplyCount++;
+            return Task.CompletedTask;
+        }
+
+        public Task ApplyPauseAsync(WatchId watchId, CancellationToken cancellationToken)
+        {
+            Paused.Add(watchId);
+            return Task.CompletedTask;
+        }
+
+        public Task ApplyResumeAsync(WatchId watchId, CancellationToken cancellationToken)
+        {
+            Resumed.Add(watchId);
+            return Task.CompletedTask;
+        }
+
+        public IReadOnlyList<WatchSessionSnapshot> GetSnapshots() => Array.Empty<WatchSessionSnapshot>();
+
+        public Task StopAllAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

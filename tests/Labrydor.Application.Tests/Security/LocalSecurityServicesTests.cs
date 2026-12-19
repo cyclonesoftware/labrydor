@@ -36,7 +36,7 @@ public sealed class LocalSecurityServicesTests
 
         string token = await service.CreateAsync("ops", LocalRole.Operator, "admin", CancellationToken.None);
 
-        LocalCredential stored = store.Credentials["ops"];
+        LocalCredential stored = Assert.Single(store.Credentials, credential => credential.Name == "ops");
         Assert.NotEqual(token, stored.TokenHash);
         Assert.DoesNotContain(token, stored.TokenHash, StringComparison.Ordinal);
         Assert.Contains(audit.Records, r => r.Action == AuditActions.CredentialCreated && r.Target == "ops");

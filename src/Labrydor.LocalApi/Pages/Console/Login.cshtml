@@ -1,0 +1,28 @@
+@page "/console/login"
+@model Labrydor.LocalApi.Pages.Console.LoginModel
+@{
+    ViewData["Title"] = "Sign in";
+}
+
+<div class="login panel stack">
+    <div>
+        <h1>Sign In</h1>
+        <p class="muted">Use a local console account for this Agent.</p>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(Model.Message))
+    {
+        <div class="message error">@Model.Message</div>
+    }
+    <form method="post" class="stack">
+        <input type="hidden" asp-for="ReturnUrl" />
+        <label>
+            User name
+            <input asp-for="UserName" autocomplete="username" />
+        </label>
+        <label>
+            Password
+            <input asp-for="Password" type="password" autocomplete="current-password" />
+        </label>
+        <button class="primary" type="submit">Sign in</button>
+    </form>
+</div>

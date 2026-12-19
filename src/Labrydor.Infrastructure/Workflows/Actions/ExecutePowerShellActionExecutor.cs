@@ -5,8 +5,8 @@ namespace Labrydor.Infrastructure.Workflows.Actions;
 
 /// <summary>
 /// Executes an administrator-defined PowerShell script. Filesystem event paths are never interpolated
-/// into the script unless the action explicitly enables interpolation, in which case paths are emitted
-/// as single-quoted PowerShell literals.
+/// into the script unless the action explicitly enables interpolation, in which case each path token
+/// becomes a reference to a reserved environment variable that carries the path, never the path text.
 /// </summary>
 public sealed class ExecutePowerShellActionExecutor : IWorkflowActionExecutor
 {
@@ -35,7 +35,7 @@ public sealed class ExecutePowerShellActionExecutor : IWorkflowActionExecutor
                 "A script parameter is required.");
         }
 
-        if (ProcessActionSupport.PreparePowerShellScript(context, script, out string preparedScript) is { } scriptError)
+        if (ProcessActionSupport.PreparePowerShellScript(context, script, out string preparedScript, out IReadOnlyDictionary<string, string> scriptVariables) is { } scriptError)
         {
             return scriptError;
         }
@@ -44,7 +44,7 @@ public sealed class ExecutePowerShellActionExecutor : IWorkflowActionExecutor
             ?? DefaultPowerShellExecutable();
         IReadOnlyList<string> arguments = BuildPowerShellArguments(executable, preparedScript);
 
-        if (ProcessActionSupport.BuildCommonRequest(context, executable, arguments, out ExternalProcessLaunchRequest request) is { } requestError)
+        if (ProcessActionSupport.BuildCommonRequest(context, executable, arguments, out ExternalProcessLaunchRequest request, scriptVariables) is { } requestError)
         {
             return requestError;
         }

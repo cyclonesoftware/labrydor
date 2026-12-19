@@ -1,0 +1,48 @@
+@page "/console/workflows"
+@model Labrydor.LocalApi.Pages.Console.WorkflowsModel
+@{
+    ViewData["Title"] = "Workflows";
+}
+
+<div class="row" style="justify-content:space-between">
+    <h1>Workflows</h1>
+    <a class="button primary" href="/console/workflows/edit">Create workflow</a>
+</div>
+
+<p class="muted">Choose a folder trigger, build an action sequence, and review it before activation.</p>
+@if (Model.ActivatedName is { } activatedName)
+{
+    <div class="message" role="status">@activatedName is active. Follow its watch history below to review future runs, and check <a href="/console/health">Health</a> for watch startup issues.</div>
+}
+@if (Model.Workflows.Count == 0)
+{
+    <div class="panel"><h2>Your first workflow starts with a file event</h2><p>Create a guided workflow to connect an incoming folder to copying, archiving, notifications, or your own commands.</p><a href="/console/workflows/edit">Set up a workflow →</a></div>
+}
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Steps</th>
+            <th>Used by watches</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var workflow in Model.Workflows)
+        {
+            <tr>
+                <td>@workflow.Name</td>
+                <td>@workflow.Actions.Count</td>
+                <td>
+                    @foreach (var watch in Model.WatchesFor(workflow.Id.Value))
+                    {
+                        <div>@watch.Name · <a href="/console/history?ViewKind=workflows&amp;WatchId=@watch.Id.Value">Run history</a></div>
+                    }
+                    @if (Model.WatchUsage(workflow.Id.Value) == 0) { <span class="muted">No watch attached</span> }
+                </td>
+                <td><a class="button" href="/console/workflows/edit?id=@workflow.Id.Value">Edit</a></td>
+            </tr>
+        }
+    </tbody>
+</table>

@@ -36,6 +36,17 @@ public sealed class FilesystemEventCorrelationHandler : IFilesystemEventHandler
 
         using IDisposable? scope = _logger.BeginScope(CorrelationScope.ForRawEvent(filesystemEvent));
 
+        // A recovered claim may already have completed correlation before the old process stopped.
+        // Never reset a Ready/Dispatched logical event or correlate the same input a second time.
+        LogicalFilesystemEvent? associated = await _logicalEventStore
+            .GetBySourceRawEventIdAsync(filesystemEvent.Id, cancellationToken).ConfigureAwait(false);
+        if (associated is not null)
+        {
+            await _logicalEventStore.SaveCorrelationAsync(associated, filesystemEvent.Id, _clock.UtcNow,
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         string correlationKey = CreateCorrelationKey(filesystemEvent.Path);
         LogicalFilesystemEvent? existing = await _logicalEventStore
             .GetPendingByCorrelationKeyAsync(filesystemEvent.WatchId, correlationKey, cancellationToken)
@@ -45,9 +56,8 @@ public sealed class FilesystemEventCorrelationHandler : IFilesystemEventHandler
             ? CreateNew(filesystemEvent, correlationKey)
             : Coalesce(existing, filesystemEvent);
 
-        await _logicalEventStore.UpsertAsync(logicalEvent, cancellationToken).ConfigureAwait(false);
         await _logicalEventStore
-            .AddSourceRawEventAsync(logicalEvent.Id, filesystemEvent.Id, _clock.UtcNow, cancellationToken)
+            .SaveCorrelationAsync(logicalEvent, filesystemEvent.Id, _clock.UtcNow, cancellationToken)
             .ConfigureAwait(false);
 
         if (existing is null)

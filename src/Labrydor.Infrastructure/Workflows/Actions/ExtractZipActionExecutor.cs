@@ -23,18 +23,28 @@ public sealed class ExtractZipActionExecutor : IWorkflowActionExecutor
             return sourceError;
         }
 
-        string? destinationDirectory = FilesystemActionParameters.Get(context.Action, FilesystemActionParameters.DestinationDirectory);
+        string? destinationDirectory = FilesystemActionSupport.GetPathParameter(context, FilesystemActionParameters.DestinationDirectory);
         if (string.IsNullOrWhiteSpace(destinationDirectory) || !Path.IsPathRooted(destinationDirectory))
         {
             return WorkflowActionResult.Permanent(FilesystemActionResultCodes.InvalidParameters, "An absolute 'destinationDirectory' parameter is required.");
         }
 
         OverwritePolicy policy = FilesystemActionParameters.OverwritePolicy(context.Action);
-
         try
         {
-            Directory.CreateDirectory(destinationDirectory);
-            using ZipArchive archive = ZipFile.OpenRead(archivePath);
+            string completionMarker = Path.Combine(destinationDirectory,
+                FilesystemActionSupport.AttemptFileName(context.AttemptToken, "complete"));
+            using ActionFileSystem fileSystem = new();
+            using FileStream archiveInput = fileSystem.OpenRead(archivePath);
+            fileSystem.CreateDirectory(destinationDirectory);
+            if (context.IsCrashReplay && fileSystem.FileExists(completionMarker))
+            {
+                return WorkflowActionResult.Succeeded(
+                    FilesystemActionResultCodes.AlreadyExtracted,
+                    $"Archive extraction is already complete for replay token '{context.AttemptToken}'.");
+            }
+
+            using ZipArchive archive = new(archiveInput, ZipArchiveMode.Read);
 
             int extracted = 0;
 
@@ -52,15 +62,15 @@ public sealed class ExtractZipActionExecutor : IWorkflowActionExecutor
                 bool isDirectoryEntry = entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\');
                 if (isDirectoryEntry || string.IsNullOrEmpty(entry.Name))
                 {
-                    Directory.CreateDirectory(target);
+                    fileSystem.CreateDirectory(target);
                     continue;
                 }
 
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                fileSystem.CreateDirectory(Path.GetDirectoryName(target)!);
 
-                if (File.Exists(target))
+                if (fileSystem.FileExists(target))
                 {
-                    if (policy == OverwritePolicy.Fail)
+                    if (policy == OverwritePolicy.Fail && !context.IsCrashReplay)
                     {
                         return WorkflowActionResult.Permanent(FilesystemActionResultCodes.DestinationExists,
                             $"Destination '{target}' already exists.");
@@ -72,9 +82,23 @@ public sealed class ExtractZipActionExecutor : IWorkflowActionExecutor
                     }
                 }
 
-                entry.ExtractToFile(target, overwrite: true);
+                string temporary = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    using (Stream input = entry.Open())
+                    using (FileStream output = fileSystem.CreateNew(temporary))
+                    {
+                        FilesystemActionSupport.CopyStream(input, output, cancellationToken);
+                        output.Flush(flushToDisk: true);
+                    }
+                    fileSystem.MoveFile(temporary, target,
+                        overwrite: context.IsCrashReplay || policy == OverwritePolicy.Overwrite);
+                }
+                finally { fileSystem.DeleteFile(temporary); }
                 extracted++;
             }
+
+            fileSystem.WriteAllText(completionMarker, context.AttemptToken);
 
             return WorkflowActionResult.Succeeded(FilesystemActionResultCodes.Extracted, $"Extracted {extracted} entries to '{destinationDirectory}'.");
         }

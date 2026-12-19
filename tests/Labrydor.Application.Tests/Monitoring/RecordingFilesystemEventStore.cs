@@ -1,4 +1,5 @@
 using Labrydor.Application.Events;
+using Labrydor.Application.History;
 using Labrydor.Domain.Events;
 using Labrydor.Domain.Watches;
 
@@ -11,6 +12,8 @@ namespace Labrydor.Application.Tests.Monitoring;
 internal sealed class RecordingFilesystemEventStore : IFilesystemEventStore
 {
     private long _sequence;
+
+    public Task<int> RecoverProcessingAsync(CancellationToken cancellationToken) => Task.FromResult(0);
 
     public List<NewFilesystemEvent> Enqueued { get; } = new();
 
@@ -60,4 +63,9 @@ internal sealed class RecordingFilesystemEventStore : IFilesystemEventStore
 
     public Task<IReadOnlyList<DurableFilesystemEvent>> GetRecentAsync(int limit, CancellationToken cancellationToken)
         => Task.FromResult<IReadOnlyList<DurableFilesystemEvent>>(Array.Empty<DurableFilesystemEvent>());
+
+    public Task<HistoryPage<DurableFilesystemEvent>> QueryAsync(
+        RawEventHistoryQuery query,
+        CancellationToken cancellationToken)
+        => Task.FromResult(new HistoryPage<DurableFilesystemEvent>(Array.Empty<DurableFilesystemEvent>(), 1, query.PageSize, false));
 }

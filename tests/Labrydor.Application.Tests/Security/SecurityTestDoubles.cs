@@ -25,22 +25,26 @@ internal sealed class InMemorySecretStore : ISecretStore
 
 internal sealed class InMemoryLocalCredentialStore : ILocalCredentialStore
 {
-    public Dictionary<string, LocalCredential> Credentials { get; } = new(StringComparer.Ordinal);
+    public List<LocalCredential> Credentials { get; } = new();
 
     public Task UpsertAsync(LocalCredential credential, CancellationToken cancellationToken)
     {
-        Credentials[credential.Name] = credential;
+        Credentials.RemoveAll(existing => existing.Name == credential.Name && existing.Kind == credential.Kind);
+        Credentials.Add(credential);
         return Task.CompletedTask;
     }
 
     public Task<bool> RemoveAsync(string name, CancellationToken cancellationToken)
-        => Task.FromResult(Credentials.Remove(name));
+        => Task.FromResult(Credentials.RemoveAll(existing => existing.Name == name) > 0);
 
     public Task<LocalCredential?> GetAsync(string name, CancellationToken cancellationToken)
-        => Task.FromResult(Credentials.TryGetValue(name, out LocalCredential? credential) ? credential : null);
+        => Task.FromResult(Credentials.FirstOrDefault(existing => existing.Name == name));
+
+    public Task<LocalCredential?> GetAsync(string name, LocalCredentialKind kind, CancellationToken cancellationToken)
+        => Task.FromResult(Credentials.FirstOrDefault(existing => existing.Name == name && existing.Kind == kind));
 
     public Task<IReadOnlyList<LocalCredential>> GetAllAsync(CancellationToken cancellationToken)
-        => Task.FromResult<IReadOnlyList<LocalCredential>>(Credentials.Values.ToList());
+        => Task.FromResult<IReadOnlyList<LocalCredential>>(Credentials.ToList());
 }
 
 internal sealed class RecordingAuditEventStore : IAuditEventStore

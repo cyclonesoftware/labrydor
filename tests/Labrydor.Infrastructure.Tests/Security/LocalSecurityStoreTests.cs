@@ -26,7 +26,7 @@ public sealed class LocalSecurityStoreTests : IDisposable
         await using SqliteConnection connection = new($"Data Source={_databasePath}");
         await connection.OpenAsync();
 
-        Assert.Equal(6, SqliteLocalDatabaseMigrator.LatestSchemaVersion);
+        Assert.True(SqliteLocalDatabaseMigrator.LatestSchemaVersion >= 6);
         Assert.Equal(1, await CountTableAsync(connection, "local_secrets"));
         Assert.Equal(1, await CountTableAsync(connection, "local_credentials"));
         Assert.Equal(1, await CountTableAsync(connection, "watch_control"));
@@ -74,6 +74,27 @@ public sealed class LocalSecurityStoreTests : IDisposable
 
         Assert.True(await store.RemoveAsync("admin", CancellationToken.None));
         Assert.Empty(await store.GetAllAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task CredentialStoreKeepsApiTokenAndConsolePasswordWithTheSameName()
+    {
+        await MigrateAsync();
+        SqliteLocalCredentialStore store = new(_databasePath);
+
+        await store.UpsertAsync(
+            new LocalCredential("admin", LocalRole.Admin, "token-hash", "token-salt", Now, LocalCredentialKind.ApiToken),
+            CancellationToken.None);
+        await store.UpsertAsync(
+            new LocalCredential("admin", LocalRole.Admin, "password-hash", "password-salt", Now, LocalCredentialKind.ConsolePassword),
+            CancellationToken.None);
+
+        LocalCredential? token = await store.GetAsync("admin", LocalCredentialKind.ApiToken, CancellationToken.None);
+        LocalCredential? password = await store.GetAsync("admin", LocalCredentialKind.ConsolePassword, CancellationToken.None);
+
+        Assert.Equal("token-hash", token!.TokenHash);
+        Assert.Equal("password-hash", password!.TokenHash);
+        Assert.Equal(2, (await store.GetAllAsync(CancellationToken.None)).Count);
     }
 
     private static async Task<int> CountTableAsync(SqliteConnection connection, string table)

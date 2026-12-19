@@ -64,6 +64,28 @@ public sealed class WorkflowDispatcherTests
     }
 
     [Fact]
+    public async Task EventKindNotSelectedByWatchIsFilteredNotDispatched()
+    {
+        // Rescans (reconciliation, polling) report every kind of change; the watch's selection must still hold.
+        Harness harness = new();
+        WatchId watchId = WatchId.New();
+        WorkflowId workflowId = WorkflowId.New();
+
+        harness.Configure(
+            WorkflowTestConfiguration.Watch(watchId, workflowId),
+            WorkflowTestConfiguration.Workflow(workflowId, WorkflowTestConfiguration.Action(1, WorkflowActionKind.MoveFile)));
+
+        LogicalFilesystemEvent deleted = harness.AddReady(watchId, @"C:\Incoming\a.csv", FilesystemEventKind.FileDeleted);
+
+        WorkflowDispatchResult result = await harness.Dispatcher.DispatchDueAsync(CancellationToken.None);
+
+        Assert.Equal(0, result.Dispatched);
+        Assert.Equal(1, result.Filtered);
+        Assert.Empty(harness.Executions.Workflows);
+        Assert.Equal(LogicalFilesystemEventStatus.Filtered, harness.Logical.Events[deleted.Id].Status);
+    }
+
+    [Fact]
     public async Task FilterEvaluationErrorFailsEventVisiblyWithoutDropping()
     {
         Harness harness = new(new WatchFilterOptions { RegexMatchTimeout = TimeSpan.FromMilliseconds(50) });
@@ -146,13 +168,16 @@ public sealed class WorkflowDispatcherTests
         public void Configure(Domain.Configuration.WatchDefinition watch, Domain.Configuration.WorkflowDefinition workflow)
             => Config.Set(WorkflowTestConfiguration.Configuration(watch, workflow));
 
-        public LogicalFilesystemEvent AddReady(WatchId watchId, string path)
+        public LogicalFilesystemEvent AddReady(
+            WatchId watchId,
+            string path,
+            FilesystemEventKind kind = FilesystemEventKind.FileCreated)
         {
             LogicalFilesystemEvent logicalEvent = new(
                 LogicalFilesystemEventId.New(),
                 RawEventId: null,
                 watchId,
-                FilesystemEventKind.FileCreated,
+                kind,
                 path,
                 PreviousPath: null,
                 Now,

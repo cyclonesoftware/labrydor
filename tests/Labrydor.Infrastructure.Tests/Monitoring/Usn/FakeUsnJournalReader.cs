@@ -17,11 +17,18 @@ internal sealed class FakeUsnJournalReader : IUsnJournalReader
 
     public Exception? ReadException { get; set; }
 
+    public Exception? QueryException { get; set; }
+
     public ValueTask<UsnJournalVolumeState> QueryVolumeAsync(
         string rootPath,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (QueryException is not null)
+        {
+            throw QueryException;
+        }
+
         return ValueTask.FromResult(VolumeState);
     }
 

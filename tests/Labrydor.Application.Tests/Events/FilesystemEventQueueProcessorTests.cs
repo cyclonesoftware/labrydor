@@ -1,4 +1,5 @@
 using Labrydor.Application.Events;
+using Labrydor.Application.History;
 using Labrydor.Domain.Events;
 using Labrydor.Domain.Watches;
 
@@ -81,6 +82,8 @@ public sealed class FilesystemEventQueueProcessorTests
 
     private sealed class FakeFilesystemEventStore : IFilesystemEventStore
     {
+        public Task<int> RecoverProcessingAsync(CancellationToken cancellationToken) => Task.FromResult(0);
+
         public List<DurableFilesystemEvent> PendingEvents { get; } = new();
 
         public List<FilesystemEventId> ProcessedEvents { get; } = new();
@@ -134,5 +137,10 @@ public sealed class FilesystemEventQueueProcessorTests
 
         public Task<IReadOnlyList<DurableFilesystemEvent>> GetRecentAsync(int limit, CancellationToken cancellationToken)
             => Task.FromResult<IReadOnlyList<DurableFilesystemEvent>>(PendingEvents.TakeLast(limit).Reverse().ToList());
+
+        public Task<HistoryPage<DurableFilesystemEvent>> QueryAsync(
+            RawEventHistoryQuery query,
+            CancellationToken cancellationToken)
+            => Task.FromResult(new HistoryPage<DurableFilesystemEvent>(PendingEvents.Take(query.PageSize).ToList(), 1, query.PageSize, false));
     }
 }

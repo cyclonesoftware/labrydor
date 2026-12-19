@@ -23,9 +23,12 @@ internal sealed class FakeWorkflowActionExecutor : IWorkflowActionExecutor
 
     public List<int> Attempts { get; } = new();
 
+    public List<string> AttemptTokens { get; } = new();
+
     public Task<WorkflowActionResult> ExecuteAsync(WorkflowActionContext context, CancellationToken cancellationToken)
     {
         Attempts.Add(context.Attempt);
+        AttemptTokens.Add(context.AttemptToken);
         return _behavior(context, cancellationToken);
     }
 

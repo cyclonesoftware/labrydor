@@ -5,8 +5,8 @@ namespace Labrydor.Application.Configuration;
 /// </summary>
 /// <remarks>
 /// This is the storage shape for single-system, local-only configuration. Public Labrydor ships an
-/// in-memory implementation; a durable SQLite-backed implementation is provided by the persistence
-/// layer. The source is responsible only for storage and atomic promotion; validation and authority
+/// in-memory implementation for tests and a durable SQLite-backed implementation for the Agent host.
+/// The source is responsible only for storage and atomic promotion; validation and authority
 /// policy live in the stager and activator so the same source can back both the Local Controller and
 /// a future Enterprise integration.
 /// </remarks>

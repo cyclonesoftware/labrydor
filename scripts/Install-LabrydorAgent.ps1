@@ -49,7 +49,27 @@ if (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue) {
 
 # Create the local data directory (database, logs, config overrides) if missing.
 New-Item -ItemType Directory -Path $DataDirectory -Force | Out-Null
-New-Item -ItemType Directory -Path (Join-Path $DataDirectory 'data') -Force | Out-Null
+$dataPath = Join-Path $DataDirectory 'data'
+New-Item -ItemType Directory -Path $dataPath -Force | Out-Null
+
+$installDirectory = Split-Path -Parent $BinaryPath
+$databasePath = Join-Path $dataPath 'labrydor-agent.db'
+$productionSettings = Join-Path $installDirectory 'appsettings.Production.json'
+if (-not (Test-Path -LiteralPath $productionSettings)) {
+    $escapedDatabasePath = $databasePath.Replace('\', '\\')
+    @"
+{
+  "Urls": "http://127.0.0.1:5075",
+  "Storage": {
+    "DatabasePath": "$escapedDatabasePath"
+  }
+}
+"@ | Set-Content -LiteralPath $productionSettings -Encoding utf8
+    Write-Host "Wrote $productionSettings with DatabasePath $databasePath"
+}
+else {
+    Write-Host "Left existing $productionSettings in place."
+}
 
 $newServiceArgs = @{
     Name           = $ServiceName
@@ -59,16 +79,43 @@ $newServiceArgs = @{
     StartupType    = 'Automatic'
 }
 
+$serviceIdentity = if ($Account) { $Account } else { "NT SERVICE\$ServiceName" }
 if ($Account) {
     $credential = Get-Credential -UserName $Account -Message "Password for service account $Account"
-    $newServiceArgs['Credential'] = $credential
+    if ($null -eq $credential) {
+        throw 'Service account credentials are required; installation was cancelled.'
+    }
+    $serviceIdentity = $credential.UserName
 }
+else {
+    # Explicitly select the virtual account. Omitting Credential would run as LocalSystem.
+    $credential = [System.Management.Automation.PSCredential]::new(
+        $serviceIdentity, [System.Security.SecureString]::new())
+}
+$newServiceArgs['Credential'] = $credential
 
 New-Service @newServiceArgs | Out-Null
 
 # Restart automatically on failure: 5s, 15s, then every 60s; reset the failure count daily.
 & sc.exe failure $ServiceName reset= 86400 actions= restart/5000/restart/15000/restart/60000 | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to configure service recovery (sc.exe exit code $LASTEXITCODE)."
+}
+
+# The virtual service account exists only after the service is registered. Grant it the data directory.
+$acl = Get-Acl -LiteralPath $DataDirectory
+$rule = New-Object System.Security.AccessControl.FileSystemAccessRule(
+    $serviceIdentity,
+    'Modify',
+    'ContainerInherit,ObjectInherit',
+    'None',
+    'Allow')
+$acl.AddAccessRule($rule) | Out-Null
+Set-Acl -LiteralPath $DataDirectory -AclObject $acl
 
 Write-Host "Installed service '$ServiceName'."
-Write-Host "Grant the service account read/write on the watched folders and on: $DataDirectory"
+Write-Host "Database path: $databasePath"
+Write-Host "Grant the service account read (and write where workflows require it) on watched folders."
+Write-Host "Bootstrap a console password with LABRYDOR_BOOTSTRAP_ADMIN_PASSWORD, then rotate it."
 Write-Host "Start it with: Start-Service $ServiceName"
+Write-Host "Open the local console at http://127.0.0.1:5075/console"

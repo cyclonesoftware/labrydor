@@ -4,6 +4,92 @@ All notable changes to Labrydor core are documented in this file.
 
 This changelog follows the spirit of Keep a Changelog, but each dated section is treated as a release instead of using an Unreleased section.
 
+## 2026-12-19
+
+### Added
+
+- Added a NuGet dependency advisory gate: restore audits direct and transitive packages and, with warnings as errors, fails on moderate or higher advisories (unreachable advisory data stays a warning for offline builds).
+- Added a GitHub Actions CI workflow (Windows: restore with audit, Release build, tests, explicit transitive vulnerability report, weekly scheduled re-check) and Dependabot updates for NuGet packages and Actions.
+- Added the `Labrydor.Soak` sustained-load harness, which drives the real Agent with steady and burst file streams and optional hard kills, samples resource use, and verifies exactly-once delivery, terminal workflow states and memory trend. Added the soak-testing operator guide.
+
+### Fixed
+
+- Fixed filesystem actions treating `{event.path}`, `{event.previousPath}` and `{watch.root}` as literal text. The console pre-fills `source={event.path}`, so guided Copy, Move and Rename steps failed with `SourceMissing`. Path parameters now expand these tokens and still pass root-confinement and reparse-point checks.
+- Fixed Delete file ignoring its configured `path` parameter and deleting the triggering file instead.
+- Fixed PowerShell command injection when event-path interpolation is enabled: PowerShell treats typographic quotes (U+2018–U+201B) as string delimiters, so a crafted file name could escape the quoted literal. Tokens now become references to reserved `LABRYDOR_*` environment variables, so the path never enters the script text.
+- Fixed CMD actions corrupting every command that contains double quotes (including all interpolated paths) because .NET argument escaping is not understood by `cmd.exe`. The command line is now passed verbatim, and interpolated paths expand from environment variables inside quotes.
+- Fixed workflows running for event kinds the watch did not select. Reconciliation and polling rescans report every change (including deletes); dispatch now filters by the watch's event kinds, so moving a file out of a `FileCreated` watch no longer starts a second, failing workflow.
+- Fixed automatic monitor selection choosing the USN journal when the account cannot open it. The default virtual service account is denied, which made every watch report Degraded and run a full rescan on every worker cycle. USN now probes access when a watch starts, so automatic selection falls back to ReadDirectoryChangesW as documented.
+- Fixed stopping a ReadDirectoryChangesW session hanging until the next change in the folder (service stop, watch pause or edit). The pending read is now cancelled before the handle closes.
+- Ignored `.labrydor-dev/` runtime state so the local database and logs cannot be committed by accident.
+
+## 2026-09-27
+
+### Added
+
+- Added guided workflow setup with folder triggers, action-specific forms, reorder/duplicate/remove controls, browser-local drafts, field validation, explicit real-test confirmation, and review before activation.
+- Bound activation to the exact validated draft and current configuration version; preserved action identifiers, custom parameters, existing watch settings, filters, and ownership. Added watch history links and a guided workflow operator guide.
+- Added 12 authoring and HTTP regression cases covering preservation, invalid fields, watch creation, stale versions, review tampering, role enforcement, and real-test effects; updated the Agent smoke test to use guided activation.
+
+## 2026-09-26
+
+### Added
+
+- Added an offline `--reset-admin-password` Agent command with hidden terminal input or standard input, audited credential replacement, revocation of prior admin API tokens and console sessions, and a recovery regression test.
+
+### Fixed
+
+- Excluded LocalApi library application settings from build/publish output so the Agent owns host configuration and Windows publishing no longer fails with duplicate files.
+- Explicitly selected the virtual service account during default installation, matched directory ACLs to the actual selected credentials, and rejected cancelled credential prompts and failed recovery configuration.
+- Revalidated console sessions against current credentials on every request. Credential deletion, password rotation, and role changes reject old cookies; existing cookies without a credential revision require a new sign-in. Added eight security regression cases and installer account-selection checks.
+
+## 2026-09-05
+
+### Added
+
+- Added durable action-attempt idempotency tokens and effect-start timestamps to workflow history, with startup recovery that requeues orphaned running workflows while preserving the active attempt identity.
+- Added crash-replay strategies across core actions: convergent filesystem effects, token-scoped copy/ZIP/SFTP staging, HTTP `Idempotency-Key`, SMTP and structured-log token metadata, an SNMP token varbind, and visible suppression of already-started process/shell attempts.
+- Added schema migrations 10 and 11 for action attempt state, retention maintenance state, and prune indexes.
+- Added configurable age and row-cap retention for raw events, logical events, workflows, actions, and independently governed audit history; pruning runs child-to-parent in bounded batches and preserves in-flight chains.
+- Added WAL checkpointing, idle incremental vacuum, retention table/age/database-size health metrics, read-only console retention settings, and audited warnings when audit retention is lowered.
+- Added crash-injection, token lifecycle, orphan recovery, filesystem replay, bounded prune, referential safety, row-cap, audit separation, and vacuum tests.
+- Added Agent-host smoke tests that sign in to the Local Console, apply a watch and `WriteStructuredLog` workflow, drop a file, and assert the durable event, logical event, succeeded workflow, action result, and history trace in the same process.
+- Added sample recipes (`samples/incoming-log`, `samples/copy-on-arrival`), a local smoke-test guide, a local release checklist, documented single-system limitations, and `scripts/Publish-LabrydorAgent.ps1` for the one-host deployable.
+- Added `Snmp:AllowPrivilegedPort` (default false) so the SNMP listener does not bind UDP ports below 1024, including 161, unless the operator explicitly allows it.
+- Added schema migration version 9 so API tokens and console passwords may share a name (both bootstrap as `admin`) without overwriting each other.
+
+- Added the first single-Agent Local Console under `/console`, served by the Agent/Local API host with Razor Pages, local password sign-in, secure session cookies, anti-forgery-protected forms, navigation for Dashboard, Watches, Workflows, History, Secrets, Health, Audit, Diagnostics, and Settings, plus clear local-machine scope.
+- Added console-backed watch create/edit/apply, pause/resume, folder access testing, and live sample-path filter evaluation using the real `WatchFilterEvaluator`; local configuration apply now stages and activates atomically with optimistic active-version checks.
+- Added console secret management that lists only secret names, stores/replaces/deletes values without rendering saved values, and exposes `secret://name` references for workflow action forms.
+- Added a schema-driven workflow editor for ordered action steps, safe defaults and warnings for risky action parameters, destructive/overwrite confirmation checks, inline secret capture, and one-file workflow test runs through the registered action executors.
+- Added queryable, paged history APIs in the Application/persistence layer for raw events, logical events, and workflow executions with watch/status/path/time filters, then used them from the console history page.
+- Added schema migration version 8 for credential kinds and history indexes so API bearer tokens and console password credentials remain distinct.
+- Added `WatchSessionManager` so the Agent starts one monitor session per active watch, diffs configuration by watch id and monitor shape, and only starts, stops, or restarts the watches that actually changed.
+- Configuration-driven session restarts report lost continuity so Plan 7 reconciliation covers the gap between stop and start. Operator pause/resume uses the session pause API in-process and does not restart unrelated watches.
+- Missing watch roots and provider-selection failures become health findings (`WatchRootUnavailable`, `WatchProviderUnavailable`) instead of crashing the Agent loop.
+- Wired activation and pause/resume through the Local API into the session manager, and added a watch-session health contributor.
+- Added deterministic fake-provider tests for start/pause/diff/restart/reconciliation, plus polling-provider tests that enqueue a real file create from a temporary directory.
+
+### Changed
+
+- Updated operations/current-state documentation with the honest per-action replay guarantee boundary and the default 30-day history / 365-day audit retention policy.
+- Fixed Local Console styling when hosted by the Agent by giving console static assets a stable `/_content/Labrydor.LocalApi` base path, mapping .NET static-asset endpoints, and smoke-testing the stylesheet response.
+- Console session cookies use `LabrydorConsole` with `CookieSecurePolicy.SameAsRequest` so HTTP localhost (`http://127.0.0.1:5075`) can sign in. `__Host-` cookies require Secure and blocked that default path.
+- `Install-LabrydorAgent.ps1` writes `appsettings.Production.json` next to the published binary with a ProgramData database path and grants the service account Modify on the data directory.
+- The Agent host binds event-correlation, file-readiness, and polling intervals from configuration so smoke tests can run without multi-second delays.
+
+## 2026-09-04
+
+### Added
+
+- Added a durable SQLite `IConfigurationSource` that persists staged and active configuration packages (not only version metadata) using the same camelCase document shape as the Local API request body, with format version 1 and local schema migration 7 (`configuration_packages`).
+- Hosted the Local API in the Agent process so one process owns the local database writer, WAL readers, and migrator. An activated configuration is visible to the running engine immediately through the shared in-process source.
+- Added round-trip tests for value-object wrappers, kind-dependent watch filters, and action parameter maps; SQLite restart, out-of-order promotion, and rollback-preservation tests; and Local API tests that stage/activate then recover the package after a host restart.
+
+### Changed
+
+- Replaced the in-memory configuration source in `Labrydor.Agent` and `Labrydor.LocalApi` with the durable SQLite source. `Labrydor.LocalApi` remains a test/development host; production Local API traffic is served by the Agent on `http://127.0.0.1:5075`.
+
 ## 2026-08-30
 
 ### Added
@@ -99,3 +185,4 @@ This changelog follows the spirit of Keep a Changelog, but each dated section is
 - Added the polling cycle engine (`PollingScanCycle`) and its session wrapper (`PollingFilesystemMonitorSession`) with a bounded, cancellable directory scan; a missing prior snapshot establishes a baseline, while an incompatible snapshot rebuilds the baseline and reports lost continuity so reconciliation runs rather than silently succeeding.
 - Registered the polling provider, snapshot store, and options in the Agent host so automatic selection can use polling.
 - Added tests using temporary directories covering create/modify/delete detection, checkpoint preservation across a simulated restart, incompatible-snapshot reconciliation, missing-root and bounded-scan degraded continuity, snapshot store round-trip/overwrite/clear/incompatibility, and the polling session lifecycle.
+

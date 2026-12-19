@@ -1,0 +1,62 @@
+@page "/console/settings"
+@model Labrydor.LocalApi.Pages.Console.SettingsModel
+@{
+    ViewData["Title"] = "Settings";
+}
+
+<h1>Settings</h1>
+<p class="muted">Runtime settings shown here are read-only unless they already flow through durable local configuration.</p>
+<div class="grid">
+    <div class="card">
+        <h2>Storage</h2>
+        <p>@Model.Settings.DatabasePath</p>
+    </div>
+    <div class="card">
+        <h2>Health Thresholds</h2>
+        <p>Pending warning: @Model.Settings.HealthQueueWarningPendingCount</p>
+        <p>Pending critical: @Model.Settings.HealthQueueCriticalPendingCount</p>
+        <p>Processing warning: @Model.Settings.HealthQueueWarningProcessingCount</p>
+    </div>
+    <div class="card">
+        <h2>SNMP</h2>
+        <p>Enabled: @Model.Settings.SnmpEnabled</p>
+        <p>Listen port: @Model.Settings.SnmpListenPort</p>
+        <p>Version: @Model.Settings.SnmpVersion</p>
+    </div>
+    <div class="card">
+        <h2>Retention</h2>
+        <p>Enabled: @Model.Settings.RetentionEnabled</p>
+        <p>Run interval: @Model.Settings.RetentionIntervalHours hours</p>
+        <p>Batch size: @Model.Settings.RetentionBatchSize</p>
+        <p>Raw events: @Model.Settings.RawEventRetentionDays days</p>
+        <p>Logical events: @Model.Settings.LogicalEventRetentionDays days</p>
+        <p>Workflows: @Model.Settings.WorkflowRetentionDays days</p>
+        <p>Actions: @Model.Settings.ActionRetentionDays days</p>
+        <p>Audit: @Model.Settings.AuditRetentionDays days</p>
+    </div>
+</div>
+
+<div class="panel" style="margin-top:14px">
+    <h2>Local Credentials</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Role</th>
+                <th>Kind</th>
+                <th>Created</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var credential in Model.Credentials)
+            {
+                <tr>
+                    <td>@credential.Name</td>
+                    <td>@credential.Role</td>
+                    <td>@credential.Kind</td>
+                    <td>@credential.CreatedAtUtc</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>

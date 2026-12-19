@@ -5,6 +5,13 @@ namespace Labrydor.Application.Events;
 
 public interface ILogicalFilesystemEventStore
 {
+    /// <summary>
+    /// Atomically persists correlation, its raw source, and raw acknowledgement. Replaying an
+    /// already-associated source must not modify or create a logical event, even after dispatch.
+    /// </summary>
+    Task SaveCorrelationAsync(LogicalFilesystemEvent logicalEvent, FilesystemEventId rawEventId,
+        DateTimeOffset recordedAtUtc, CancellationToken cancellationToken);
+
     Task UpsertAsync(
         LogicalFilesystemEvent logicalEvent,
         CancellationToken cancellationToken);
@@ -62,6 +69,10 @@ public interface ILogicalFilesystemEventStore
     /// <summary>Returns the most recently observed logical events, newest first, for local history.</summary>
     Task<IReadOnlyList<LogicalFilesystemEvent>> GetRecentAsync(
         int limit,
+        CancellationToken cancellationToken);
+
+    Task<History.HistoryPage<LogicalFilesystemEvent>> QueryAsync(
+        History.LogicalEventHistoryQuery query,
         CancellationToken cancellationToken);
 
     /// <summary>Finds the logical event that recorded <paramref name="rawEventId"/> as a source, if any.</summary>

@@ -23,9 +23,18 @@ internal sealed class ExternalProcessLauncher
             startInfo.WorkingDirectory = request.WorkingDirectory;
         }
 
-        foreach (string argument in request.Arguments)
+        if (request.RawArguments is not null)
         {
-            startInfo.ArgumentList.Add(argument);
+            // cmd.exe does not use the C runtime's quoting rules, so ArgumentList's \" escaping corrupts its
+            // command line. The caller supplies the exact command line instead.
+            startInfo.Arguments = request.RawArguments;
+        }
+        else
+        {
+            foreach (string argument in request.Arguments)
+            {
+                startInfo.ArgumentList.Add(argument);
+            }
         }
 
         foreach (KeyValuePair<string, string> entry in request.Environment)

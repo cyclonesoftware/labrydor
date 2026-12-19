@@ -9,5 +9,7 @@ public interface ILocalCredentialStore
 
     Task<LocalCredential?> GetAsync(string name, CancellationToken cancellationToken);
 
+    Task<LocalCredential?> GetAsync(string name, LocalCredentialKind kind, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<LocalCredential>> GetAllAsync(CancellationToken cancellationToken);
 }

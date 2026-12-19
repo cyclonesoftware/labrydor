@@ -10,6 +10,12 @@ public sealed record SnmpOptions
 
     public int ListenPort { get; init; } = 161;
 
+    /// <summary>
+    /// Privileged UDP ports (below 1024, including 161) are not bound unless this is set. Tests and
+    /// default installs must leave it false so CI never waits on an SNMP bind that needs elevation.
+    /// </summary>
+    public bool AllowPrivilegedPort { get; init; }
+
     public SnmpVersionKind Version { get; init; } = SnmpVersionKind.V2c;
 
     public string? CommunitySecret { get; init; }

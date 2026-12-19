@@ -1,0 +1,45 @@
+@page "/console/watches"
+@model Labrydor.LocalApi.Pages.Console.WatchesModel
+@{
+    ViewData["Title"] = "Watches";
+}
+
+<div class="row" style="justify-content:space-between">
+    <h1>Watches</h1>
+    <a class="button primary" href="/console/watches/edit">New watch</a>
+</div>
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Root</th>
+            <th>Mode</th>
+            <th>Workflow</th>
+            <th>Filters</th>
+            <th>State</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var watch in Model.Watches)
+        {
+            <tr>
+                <td>@watch.Definition.Name</td>
+                <td>@watch.Definition.RootPath</td>
+                <td>@watch.Definition.MonitoringMode</td>
+                <td>@watch.WorkflowName</td>
+                <td>@watch.Definition.Filters.Count</td>
+                <td>@(watch.Paused ? "Paused" : "Active")</td>
+                <td class="row">
+                    <a class="button" href="/console/watches/edit?id=@watch.Definition.Id.Value">Edit</a>
+                    <form method="post" asp-page-handler="Toggle">
+                        <input type="hidden" name="id" value="@watch.Definition.Id.Value" />
+                        <input type="hidden" name="pause" value="@(!watch.Paused)" />
+                        <button type="submit">@(watch.Paused ? "Resume" : "Pause")</button>
+                    </form>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>

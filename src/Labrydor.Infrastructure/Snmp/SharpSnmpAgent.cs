@@ -44,6 +44,14 @@ public sealed class SharpSnmpAgent : ISnmpAgent
             return Task.CompletedTask;
         }
 
+        if (_options.ListenPort < 1024 && !_options.AllowPrivilegedPort)
+        {
+            _logger.LogWarning(
+                "SNMP listener not started: UDP port {Port} is privileged. Set Snmp:AllowPrivilegedPort to true only when the process may bind that port.",
+                _options.ListenPort);
+            return Task.CompletedTask;
+        }
+
         lock (_gate)
         {
             if (_loop is not null)

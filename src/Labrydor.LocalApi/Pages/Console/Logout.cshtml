@@ -1,0 +1,11 @@
+@page "/console/logout"
+@model Labrydor.LocalApi.Pages.Console.LogoutModel
+@{
+    ViewData["Title"] = "Sign out";
+}
+
+<div class="panel">
+    <h1>Signed Out</h1>
+    <p class="muted">The local console session has ended.</p>
+    <a class="button primary" href="/console/login">Sign in</a>
+</div>

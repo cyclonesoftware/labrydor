@@ -28,6 +28,10 @@ internal sealed class FakeFilesystemMonitor : IFilesystemMonitor
 
     public int StartCount { get; private set; }
 
+    public Exception? StartException { get; set; }
+
+    public List<FakeFilesystemMonitorSession> Sessions { get; } = new();
+
     public FakeFilesystemMonitorSession? LastSession { get; private set; }
 
     public bool CanMonitor(MonitorTarget target)
@@ -45,8 +49,14 @@ internal sealed class FakeFilesystemMonitor : IFilesystemMonitor
         ArgumentNullException.ThrowIfNull(sink);
         cancellationToken.ThrowIfCancellationRequested();
 
+        if (StartException is not null)
+        {
+            throw StartException;
+        }
+
         StartCount++;
         FakeFilesystemMonitorSession session = new(this, target, sink);
+        Sessions.Add(session);
         LastSession = session;
         return Task.FromResult<IFilesystemMonitorSession>(session);
     }

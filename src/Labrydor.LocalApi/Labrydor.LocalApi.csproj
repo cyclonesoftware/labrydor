@@ -1,18 +1,48 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
+<Project Sdk="Microsoft.NET.Sdk.Razor">
 
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <StaticWebAssetBasePath>_content/Labrydor.LocalApi</StaticWebAssetBasePath>
+    <!-- This library ships Razor Pages (the local console). The Razor SDK needs this to compile the
+         .cshtml pages into the assembly so the Agent host can discover and serve them. -->
+    <AddRazorSupportForMvc>true</AddRazorSupportForMvc>
   </PropertyGroup>
 
+  <!--
+    This project is a LIBRARY, not a runnable host. It provides the Local API endpoint map and the local
+    console (Razor Pages) as mappable extensions that the single Agent host composes in-process. It has no
+    Program/app.Run() on purpose: per the single-database-owner topology, only the Agent process may open
+    and write the local SQLite database, so there must be no second launchable host on the same DB file.
+  -->
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="9.0.19" />
+  </ItemGroup>
+
+  <!-- Microsoft.NET.Sdk.Razor does not add the ASP.NET Core implicit global usings that
+       Microsoft.NET.Sdk.Web provided; restore them so the endpoint/console composition code that this
+       library exposes to the Agent host compiles unchanged. -->
+  <ItemGroup>
+    <Using Include="Microsoft.AspNetCore.Builder" />
+    <Using Include="Microsoft.AspNetCore.Http" />
+    <Using Include="Microsoft.AspNetCore.Routing" />
+    <Using Include="Microsoft.Extensions.Configuration" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Microsoft.Extensions.Hosting" />
+    <Using Include="Microsoft.Extensions.Logging" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Labrydor.Application\Labrydor.Application.csproj" />
     <ProjectReference Include="..\Labrydor.Infrastructure\Labrydor.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <!-- Host configuration belongs to the Agent, not this Razor library. -->
+  <ItemGroup>
+    <Content Update="appsettings*.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+    <None Update="appsettings*.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
 </Project>

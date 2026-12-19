@@ -116,7 +116,8 @@ public static class LabrydorTrapFactory
             context.TriggerEvent.Path,
             error,
             Status: "Failed",
-            context.TriggerEvent.CorrelationId);
+            context.TriggerEvent.CorrelationId,
+            IdempotencyToken: context.AttemptToken);
     }
 
     public static SnmpTrapRequest ActionTrap(
@@ -139,7 +140,8 @@ public static class LabrydorTrapFactory
             context.TriggerEvent.Path,
             error,
             Status: context.TriggerEvent.Kind.ToString(),
-            context.TriggerEvent.CorrelationId);
+            context.TriggerEvent.CorrelationId,
+            IdempotencyToken: context.AttemptToken);
     }
 
     private static string? FirstTarget(HealthSnapshot snapshot, params string[] codes)

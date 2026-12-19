@@ -1,4 +1,5 @@
 using Labrydor.Application.Configuration;
+using Labrydor.Application.Monitoring;
 using Labrydor.Application.Security;
 using Labrydor.Domain.Configuration;
 
@@ -16,19 +17,23 @@ public sealed class LocalConfigurationService
     private readonly IConfigurationStager _stager;
     private readonly IConfigurationActivator _activator;
     private readonly ILocalAuditWriter _auditWriter;
+    private readonly IWatchSessionManager? _watchSessions;
+    private readonly SemaphoreSlim _applyLock = new(1, 1);
 
     public LocalConfigurationService(
         IEffectiveConfigurationReader configurationReader,
         IConfigurationPackageValidator packageValidator,
         IConfigurationStager stager,
         IConfigurationActivator activator,
-        ILocalAuditWriter auditWriter)
+        ILocalAuditWriter auditWriter,
+        IWatchSessionManager? watchSessions = null)
     {
         _configurationReader = configurationReader ?? throw new ArgumentNullException(nameof(configurationReader));
         _packageValidator = packageValidator ?? throw new ArgumentNullException(nameof(packageValidator));
         _stager = stager ?? throw new ArgumentNullException(nameof(stager));
         _activator = activator ?? throw new ArgumentNullException(nameof(activator));
         _auditWriter = auditWriter ?? throw new ArgumentNullException(nameof(auditWriter));
+        _watchSessions = watchSessions;
     }
 
     public Task<EffectiveConfiguration> GetEffectiveAsync(CancellationToken cancellationToken)
@@ -74,8 +79,54 @@ public sealed class LocalConfigurationService
                     previousValue: result.Active!.PreviousVersion?.ToString(),
                     newValue: result.Active.Version.ToString(), cancellationToken)
                 .ConfigureAwait(false);
+
+            if (_watchSessions is not null)
+            {
+                await _watchSessions.ApplyActiveConfigurationAsync(cancellationToken).ConfigureAwait(false);
+            }
         }
 
         return result;
+    }
+
+    public async Task<ConfigurationApplyResult> ApplyChangesAsync(
+        ConfigurationPackage package,
+        ConfigurationVersion? expectedActiveVersion,
+        string actor,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
+
+        await _applyLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EffectiveConfiguration current = await GetEffectiveAsync(cancellationToken).ConfigureAwait(false);
+            if (current.Version != expectedActiveVersion)
+            {
+                return ConfigurationApplyResult.Conflict(current.Version);
+            }
+
+            ConfigurationValidationResult validation = Validate(package);
+            if (!validation.IsValid)
+            {
+                return ConfigurationApplyResult.ValidationFailed(validation);
+            }
+
+            ConfigurationStagingResult staged = await StageAsync(package, actor, cancellationToken).ConfigureAwait(false);
+            if (!staged.Succeeded)
+            {
+                return ConfigurationApplyResult.ValidationFailed(staged.Validation);
+            }
+
+            ConfigurationActivationResult activated = await ActivateAsync(actor, cancellationToken).ConfigureAwait(false);
+            return activated.Succeeded
+                ? ConfigurationApplyResult.Success(activated.Active!.Version)
+                : ConfigurationApplyResult.ActivationFailed(activated.FailureReason ?? "Configuration activation failed.");
+        }
+        finally
+        {
+            _applyLock.Release();
+        }
     }
 }

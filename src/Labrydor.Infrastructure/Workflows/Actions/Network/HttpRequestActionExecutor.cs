@@ -110,6 +110,8 @@ public sealed class HttpRequestActionExecutor : IWorkflowActionExecutor
     {
         string method = NetworkActionParameters.Get(context.Action, NetworkActionParameters.Method) ?? "GET";
         HttpRequestMessage request = new(new HttpMethod(method.ToUpperInvariant()), uri);
+        request.Headers.TryAddWithoutValidation("Idempotency-Key", context.AttemptToken);
+        request.Headers.TryAddWithoutValidation("X-Labrydor-Attempt", context.Attempt.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         string? body = NetworkActionParameters.Get(context.Action, NetworkActionParameters.Body);
         if (body is not null)

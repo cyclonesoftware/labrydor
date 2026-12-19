@@ -74,6 +74,21 @@ public sealed class FilesystemActionExecutorTests : IDisposable
     }
 
     [Fact]
+    public async Task CopyReplayTreatsMatchingDestinationAsCompleted()
+    {
+        string source = WriteFile("a.csv", "same-content");
+        await File.WriteAllTextAsync(Path.Combine(_dest, "a.csv"), "same-content");
+
+        WorkflowActionResult result = await ExecuteReplay(
+            new CopyFileActionExecutor(),
+            source,
+            (FilesystemActionParameters.DestinationDirectory, _dest));
+
+        Assert.Equal(WorkflowActionOutcome.Succeeded, result.Outcome);
+        Assert.Equal("AlreadyCopied", result.ResultCode);
+    }
+
+    [Fact]
     public async Task MoveFileRemovesSource()
     {
         string source = WriteFile("a.csv", "hello");
@@ -88,6 +103,21 @@ public sealed class FilesystemActionExecutorTests : IDisposable
     }
 
     [Fact]
+    public async Task MoveReplayTreatsMissingSourceAndExistingDestinationAsCompleted()
+    {
+        string source = Path.Combine(_watch, "a.csv");
+        await File.WriteAllTextAsync(Path.Combine(_dest, "a.csv"), "moved");
+
+        WorkflowActionResult result = await ExecuteReplay(
+            new MoveFileActionExecutor(),
+            source,
+            (FilesystemActionParameters.DestinationDirectory, _dest));
+
+        Assert.Equal(WorkflowActionOutcome.Succeeded, result.Outcome);
+        Assert.Equal("AlreadyMoved", result.ResultCode);
+    }
+
+    [Fact]
     public async Task RenameFileRenamesInPlace()
     {
         string source = WriteFile("a.csv", "hello");
@@ -99,6 +129,21 @@ public sealed class FilesystemActionExecutorTests : IDisposable
         Assert.Equal("Renamed", result.ResultCode);
         Assert.False(File.Exists(source));
         Assert.True(File.Exists(Path.Combine(_watch, "b.csv")));
+    }
+
+    [Fact]
+    public async Task RenameReplayTreatsMissingSourceAndExistingTargetAsCompleted()
+    {
+        string source = Path.Combine(_watch, "a.csv");
+        await File.WriteAllTextAsync(Path.Combine(_watch, "b.csv"), "renamed");
+
+        WorkflowActionResult result = await ExecuteReplay(
+            new RenameFileActionExecutor(),
+            source,
+            (FilesystemActionParameters.NewName, "b.csv"));
+
+        Assert.Equal(WorkflowActionOutcome.Succeeded, result.Outcome);
+        Assert.Equal("AlreadyRenamed", result.ResultCode);
     }
 
     [Fact]
@@ -122,6 +167,82 @@ public sealed class FilesystemActionExecutorTests : IDisposable
         Assert.Equal("Deleted", (await Execute(new DeleteFileActionExecutor(), source)).ResultCode);
         Assert.False(File.Exists(source));
         Assert.Equal("Skipped", (await Execute(new DeleteFileActionExecutor(), source)).ResultCode);
+    }
+
+    [Fact]
+    public async Task CopyFileExpandsEventPathTokenInSource()
+    {
+        // The console pre-fills source={event.path}; it must resolve to the triggering file.
+        string source = WriteFile("token.csv", "hello");
+        WorkflowActionResult result = await Execute(
+            new CopyFileActionExecutor(),
+            source,
+            (FilesystemActionParameters.Source, "{event.path}"),
+            (FilesystemActionParameters.DestinationDirectory, _dest));
+
+        Assert.Equal(WorkflowActionOutcome.Succeeded, result.Outcome);
+        Assert.Equal("hello", await File.ReadAllTextAsync(Path.Combine(_dest, "token.csv")));
+    }
+
+    [Fact]
+    public async Task MoveFileExpandsWatchRootTokenInSource()
+    {
+        string source = WriteFile("rooted.csv", "hello");
+        WorkflowActionResult result = await Execute(
+            new MoveFileActionExecutor(),
+            Path.Combine(_watch, "trigger.txt"),
+            (FilesystemActionParameters.Source, @"{watch.root}\rooted.csv"),
+            (FilesystemActionParameters.DestinationDirectory, _dest));
+
+        Assert.Equal(WorkflowActionOutcome.Succeeded, result.Outcome);
+        Assert.False(File.Exists(source));
+        Assert.True(File.Exists(Path.Combine(_dest, "rooted.csv")));
+    }
+
+    [Fact]
+    public async Task DeleteFileHonorsConfiguredPathInsteadOfTrigger()
+    {
+        string trigger = WriteFile("trigger.csv", "keep");
+        string target = WriteFile("target.csv", "remove");
+
+        WorkflowActionResult result = await Execute(
+            new DeleteFileActionExecutor(),
+            trigger,
+            (FilesystemActionParameters.Path, target));
+
+        Assert.Equal("Deleted", result.ResultCode);
+        Assert.True(File.Exists(trigger));
+        Assert.False(File.Exists(target));
+    }
+
+    [Fact]
+    public async Task DeleteFileExpandsEventPathTokenInPath()
+    {
+        string trigger = WriteFile("trigger.csv", "remove");
+
+        WorkflowActionResult result = await Execute(
+            new DeleteFileActionExecutor(),
+            trigger,
+            (FilesystemActionParameters.Path, "{event.path}"));
+
+        Assert.Equal("Deleted", result.ResultCode);
+        Assert.False(File.Exists(trigger));
+    }
+
+    [Fact]
+    public async Task ExpandedTokenStillCannotEscapeWatchRoot()
+    {
+        string outside = Path.Combine(_root, "outside.txt");
+        await File.WriteAllTextAsync(outside, "secret");
+
+        WorkflowActionResult result = await Execute(
+            new CopyFileActionExecutor(),
+            Path.Combine(_watch, "trigger.txt"),
+            (FilesystemActionParameters.Source, @"{watch.root}\..\outside.txt"),
+            (FilesystemActionParameters.DestinationDirectory, _dest));
+
+        Assert.Equal(WorkflowActionOutcome.PermanentFailure, result.Outcome);
+        Assert.Equal("PathNotAllowed", result.ResultCode);
     }
 
     [Fact]
@@ -218,6 +339,19 @@ public sealed class FilesystemActionExecutorTests : IDisposable
         IWorkflowActionExecutor executor,
         string triggerPath,
         params (string Key, string Value)[] parameters)
+        => ExecuteCore(executor, triggerPath, isCrashReplay: false, parameters);
+
+    private Task<WorkflowActionResult> ExecuteReplay(
+        IWorkflowActionExecutor executor,
+        string triggerPath,
+        params (string Key, string Value)[] parameters)
+        => ExecuteCore(executor, triggerPath, isCrashReplay: true, parameters);
+
+    private Task<WorkflowActionResult> ExecuteCore(
+        IWorkflowActionExecutor executor,
+        string triggerPath,
+        bool isCrashReplay,
+        params (string Key, string Value)[] parameters)
     {
         Dictionary<string, string> map = parameters.ToDictionary(p => p.Key, p => p.Value);
         WorkflowActionDefinition action = new(WorkflowActionId.New(), 1, "action", executor.Kind, map);
@@ -241,7 +375,9 @@ public sealed class FilesystemActionExecutorTests : IDisposable
             _watch,
             action,
             trigger,
-            Attempt: 1);
+            Attempt: 1,
+            AttemptToken: "test-token",
+            IsCrashReplay: isCrashReplay);
 
         return executor.ExecuteAsync(context, CancellationToken.None);
     }

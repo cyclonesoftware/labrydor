@@ -12,7 +12,8 @@ internal static class SqliteLocalDatabase
     {
         SqliteConnectionStringBuilder builder = new()
         {
-            DataSource = databasePath
+            DataSource = databasePath,
+            ForeignKeys = true
         };
         builder.Add("Default Timeout", DefaultTimeoutSeconds.ToString(CultureInfo.InvariantCulture));
 

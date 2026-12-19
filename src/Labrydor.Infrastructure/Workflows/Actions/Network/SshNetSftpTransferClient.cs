@@ -24,17 +24,26 @@ public sealed class SshNetSftpTransferClient : ISftpTransferClient
 
         try
         {
+            using ActionFileSystem fileSystem = new();
             await client.ConnectAsync(cancellationToken).ConfigureAwait(false);
 
             if (request.Direction == SftpDirection.Upload)
             {
-                await using FileStream local = File.OpenRead(request.LocalPath);
-                await Task.Run(() => client.UploadFile(local, request.RemotePath, canOverride: true), cancellationToken).ConfigureAwait(false);
+                string remoteTemporaryPath = TemporaryPath(request.RemotePath, request.IdempotencyToken);
+                await using FileStream local = fileSystem.OpenRead(request.LocalPath);
+                await Task.Run(() => client.UploadFile(local, remoteTemporaryPath, canOverride: true), cancellationToken).ConfigureAwait(false);
+                await Task.Run(() => ReplaceRemoteFile(client, remoteTemporaryPath, request.RemotePath), cancellationToken).ConfigureAwait(false);
             }
             else
             {
-                await using FileStream local = File.Create(request.LocalPath);
+                string localTemporaryPath = TemporaryPath(request.LocalPath, request.IdempotencyToken);
+                fileSystem.CreateDirectory(Path.GetDirectoryName(request.LocalPath)!);
+                fileSystem.DeleteFile(localTemporaryPath);
+                await using FileStream local = fileSystem.CreateNew(localTemporaryPath);
                 await Task.Run(() => client.DownloadFile(request.RemotePath, local), cancellationToken).ConfigureAwait(false);
+                await local.FlushAsync(cancellationToken).ConfigureAwait(false);
+                local.Close();
+                fileSystem.MoveFile(localTemporaryPath, request.LocalPath, overwrite: true);
             }
         }
         catch (SshException exception)
@@ -48,5 +57,18 @@ public sealed class SshNetSftpTransferClient : ISftpTransferClient
                 client.Disconnect();
             }
         }
+    }
+
+    private static string TemporaryPath(string finalPath, string? token)
+        => FilesystemActionSupport.StagingPath(finalPath, string.IsNullOrWhiteSpace(token) ? "unkeyed" : token);
+
+    private static void ReplaceRemoteFile(SftpClient client, string temporaryPath, string finalPath)
+    {
+        if (client.Exists(finalPath))
+        {
+            client.DeleteFile(finalPath);
+        }
+
+        client.RenameFile(temporaryPath, finalPath);
     }
 }

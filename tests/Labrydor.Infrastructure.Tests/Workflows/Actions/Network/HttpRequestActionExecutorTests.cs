@@ -19,6 +19,7 @@ public sealed class HttpRequestActionExecutorTests
 
         Assert.Equal(WorkflowActionOutcome.Succeeded, result.Outcome);
         Assert.Equal("Http200", result.ResultCode);
+        Assert.Equal("test-token", handler.LastRequest!.Headers.GetValues("Idempotency-Key").Single());
     }
 
     [Fact]

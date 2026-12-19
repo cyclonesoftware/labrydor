@@ -1,4 +1,5 @@
 using Labrydor.Application.Events;
+using Labrydor.Application.Monitoring;
 using Labrydor.Application.Reconciliation;
 using Labrydor.Application.Runtime;
 using Labrydor.Application.Snmp;
@@ -15,8 +16,10 @@ public sealed class Worker : BackgroundService
     private readonly LogicalFilesystemEventReadinessProcessor _readinessProcessor;
     private readonly WorkflowDispatcher _workflowDispatcher;
     private readonly WorkflowExecutionRunner _workflowRunner;
+    private readonly IWorkflowExecutionStore _workflowExecutionStore;
     private readonly WatchReconciliationCoordinator _reconciliationCoordinator;
     private readonly HealthTrapPublisher _healthTrapPublisher;
+    private readonly IWatchSessionManager _watchSessions;
     private readonly LabrydorRuntimeInfo _runtimeInfo;
     private readonly int _batchSize;
     private readonly int _readinessBatchSize;
@@ -29,8 +32,10 @@ public sealed class Worker : BackgroundService
         LogicalFilesystemEventReadinessProcessor readinessProcessor,
         WorkflowDispatcher workflowDispatcher,
         WorkflowExecutionRunner workflowRunner,
+        IWorkflowExecutionStore workflowExecutionStore,
         WatchReconciliationCoordinator reconciliationCoordinator,
         HealthTrapPublisher healthTrapPublisher,
+        IWatchSessionManager watchSessions,
         EventCorrelationOptions eventCorrelationOptions,
         IConfiguration configuration,
         LabrydorRuntimeInfo runtimeInfo)
@@ -41,8 +46,10 @@ public sealed class Worker : BackgroundService
         _readinessProcessor = readinessProcessor;
         _workflowDispatcher = workflowDispatcher;
         _workflowRunner = workflowRunner;
+        _workflowExecutionStore = workflowExecutionStore;
         _reconciliationCoordinator = reconciliationCoordinator;
         _healthTrapPublisher = healthTrapPublisher;
+        _watchSessions = watchSessions;
         _runtimeInfo = runtimeInfo;
         _batchSize = ReadPositiveInt(configuration, "QueueProcessing:BatchSize", 25);
         _readinessBatchSize = eventCorrelationOptions.ReadinessBatchSize;
@@ -64,6 +71,22 @@ public sealed class Worker : BackgroundService
             snapshot.Status);
 
         await _eventStore.InitializeAsync(stoppingToken).ConfigureAwait(false);
+        int recoveredRawEvents = await _eventStore.RecoverProcessingAsync(stoppingToken).ConfigureAwait(false);
+        if (recoveredRawEvents > 0)
+        {
+            _logger.LogWarning("Requeued {RecoveredRawEventCount} abandoned raw-event claims", recoveredRawEvents);
+        }
+        int recoveredExecutions = await _workflowExecutionStore
+            .RecoverOrphanedExecutionsAsync(DateTimeOffset.UtcNow, stoppingToken)
+            .ConfigureAwait(false);
+        if (recoveredExecutions > 0)
+        {
+            _logger.LogWarning(
+                "Recovered {RecoveredExecutionCount} orphaned workflow execution(s); running action attempts retain their idempotency tokens",
+                recoveredExecutions);
+        }
+
+        await _watchSessions.ApplyActiveConfigurationAsync(stoppingToken).ConfigureAwait(false);
 
         FilesystemEventStoreSummary summary = await _eventStore
             .GetSummaryAsync(stoppingToken)
@@ -111,6 +134,8 @@ public sealed class Worker : BackgroundService
             await RunWorkflowsAsync(stoppingToken).ConfigureAwait(false);
 
             await RunReconciliationAsync(stoppingToken).ConfigureAwait(false);
+
+            await _watchSessions.ApplyActiveConfigurationAsync(stoppingToken).ConfigureAwait(false);
 
             await _healthTrapPublisher.PublishIfChangedAsync(stoppingToken).ConfigureAwait(false);
 

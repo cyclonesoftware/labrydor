@@ -25,7 +25,7 @@ internal static class SafePathResolver
         fullPath = string.Empty;
         error = null;
 
-        if (string.IsNullOrWhiteSpace(rootPath))
+        if (string.IsNullOrWhiteSpace(rootPath) || !Path.IsPathFullyQualified(rootPath))
         {
             error = "No allowed root is configured for the path.";
             return false;
@@ -42,7 +42,7 @@ internal static class SafePathResolver
 
         try
         {
-            rootFull = TrimTrailingSeparators(Path.GetFullPath(rootPath));
+            rootFull = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath));
             resolved = Path.IsPathRooted(candidate)
                 ? Path.GetFullPath(candidate)
                 : Path.GetFullPath(Path.Combine(rootFull, candidate));
@@ -71,17 +71,16 @@ internal static class SafePathResolver
     {
         try
         {
-            if (File.Exists(path) || Directory.Exists(path))
+            string? current = Path.GetFullPath(path);
+            while (current is not null)
             {
-                FileAttributes attributes = File.GetAttributes(path);
-                return (attributes & FileAttributes.ReparsePoint) != 0;
-            }
-
-            string? parent = Path.GetDirectoryName(path);
-            if (!string.IsNullOrEmpty(parent) && Directory.Exists(parent))
-            {
-                FileAttributes attributes = File.GetAttributes(parent);
-                return (attributes & FileAttributes.ReparsePoint) != 0;
+                try
+                {
+                    if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) { return true; }
+                }
+                catch (FileNotFoundException) { }
+                catch (DirectoryNotFoundException) { }
+                current = Path.GetDirectoryName(current);
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -100,10 +99,8 @@ internal static class SafePathResolver
             return true;
         }
 
-        string rootWithSeparator = rootFull + Path.DirectorySeparatorChar;
+        string rootWithSeparator = Path.EndsInDirectorySeparator(rootFull) ? rootFull : rootFull + Path.DirectorySeparatorChar;
         return candidateFull.StartsWith(rootWithSeparator, PathComparison);
     }
 
-    private static string TrimTrailingSeparators(string path)
-        => path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 }

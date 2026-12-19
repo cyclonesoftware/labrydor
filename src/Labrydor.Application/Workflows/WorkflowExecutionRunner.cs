@@ -5,6 +5,7 @@ using Labrydor.Application.Snmp;
 using Labrydor.Application.Time;
 using Labrydor.Application.Workflows.Actions;
 using Labrydor.Domain.Configuration;
+using Labrydor.Domain.Workflows;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -160,7 +161,11 @@ public sealed class WorkflowExecutionRunner
                 continue;
             }
 
-            int attempt = state.Attempt + 1;
+            bool isCrashReplay = state.Status == ExecutionStatus.Running;
+            int attempt = isCrashReplay ? Math.Max(1, state.Attempt) : state.Attempt + 1;
+            string attemptToken = isCrashReplay && !string.IsNullOrWhiteSpace(state.AttemptToken)
+                ? state.AttemptToken
+                : Guid.NewGuid().ToString("N");
             WorkflowActionContext context = new(
                 execution.Id,
                 workflow.Id,
@@ -168,19 +173,41 @@ public sealed class WorkflowExecutionRunner
                 watch.RootPath,
                 actionDefinition,
                 trigger,
-                attempt);
+                attempt,
+                attemptToken,
+                isCrashReplay);
 
             using IDisposable? actionScope = _logger.BeginScope(CorrelationScope.ForAction(context, state.Id));
             _logger.LogInformation(
-                "Executing action {ActionId} ({ActionKind}) attempt {Attempt} for workflow execution {WorkflowExecutionId} logical event {LogicalEventId} path {Path}",
+                "Executing action {ActionId} ({ActionKind}) attempt {Attempt} token {AttemptToken} for workflow execution {WorkflowExecutionId} logical event {LogicalEventId} path {Path}",
                 context.Action.Id,
                 context.Action.Kind,
                 attempt,
+                attemptToken,
                 context.ExecutionId,
                 context.TriggerEvent.Id,
                 context.TriggerEvent.Path);
 
-            WorkflowActionResult result = await ExecuteActionAsync(state, context, cancellationToken).ConfigureAwait(false);
+            DateTimeOffset? effectStartedAtUtc = state.EffectStartedAtUtc;
+            WorkflowActionResult result;
+            if (isCrashReplay && state.EffectStartedAtUtc is not null && IsNonReplayableProcessAction(context.Action.Kind))
+            {
+                result = WorkflowActionResult.Permanent(
+                    "CrashReplaySuppressed",
+                    $"The previous process started this external command with token '{attemptToken}'. Labrydor suppressed replay because repeating it could duplicate an irreversible effect.");
+                _logger.LogWarning(
+                    "Suppressed crash replay of action {ActionId} ({ActionKind}) attempt {Attempt} token {AttemptToken} because its external process may already have run",
+                    context.Action.Id,
+                    context.Action.Kind,
+                    attempt,
+                    attemptToken);
+            }
+            else
+            {
+                ActionRunOutcome actionRun = await ExecuteActionAsync(state, context, cancellationToken).ConfigureAwait(false);
+                result = actionRun.Result;
+                effectStartedAtUtc = actionRun.EffectStartedAtUtc;
+            }
             DateTimeOffset now = _clock.UtcNow;
 
             if (result.IsSuccess)
@@ -191,7 +218,7 @@ public sealed class WorkflowExecutionRunner
                     result.ResultCode,
                     context.ExecutionId,
                     context.TriggerEvent.Id);
-                await UpsertActionAsync(state, ExecutionStatus.Succeeded, attempt, now, null, result, cancellationToken).ConfigureAwait(false);
+                await UpsertActionAsync(state, ExecutionStatus.Succeeded, attempt, now, null, result, attemptToken, effectStartedAtUtc, cancellationToken).ConfigureAwait(false);
                 continue;
             }
 
@@ -201,7 +228,7 @@ public sealed class WorkflowExecutionRunner
             if (retryable)
             {
                 DateTimeOffset nextRetry = now + RetryDelayCalculator.CalculateDelay(_options.Retry, attempt);
-                await UpsertActionAsync(state, ExecutionStatus.WaitingForRetry, attempt, nextRetry, nextRetry, result, cancellationToken).ConfigureAwait(false);
+                await UpsertActionAsync(state, ExecutionStatus.WaitingForRetry, attempt, nextRetry, nextRetry, result, attemptToken, effectStartedAtUtc, cancellationToken).ConfigureAwait(false);
                 await UpsertExecutionAsync(execution, ExecutionStatus.WaitingForRetry, attempt, nextRetry, completedAtUtc: null, DescribeFailure(actionDefinition, result), cancellationToken).ConfigureAwait(false);
                 return RunStepOutcome.WaitingForRetry;
             }
@@ -215,7 +242,7 @@ public sealed class WorkflowExecutionRunner
                 context.TriggerEvent.Id,
                 context.TriggerEvent.Path,
                 result.Message);
-            await UpsertActionAsync(state, ExecutionStatus.Failed, attempt, now, null, result, cancellationToken).ConfigureAwait(false);
+            await UpsertActionAsync(state, ExecutionStatus.Failed, attempt, now, null, result, attemptToken, effectStartedAtUtc, cancellationToken).ConfigureAwait(false);
             await UpsertExecutionAsync(execution, ExecutionStatus.Failed, execution.RetryCount, nextRetryAtUtc: null, completedAtUtc: now, failure, cancellationToken).ConfigureAwait(false);
             await TrySendFailureTrapsAsync(context, failure, cancellationToken).ConfigureAwait(false);
             return RunStepOutcome.Failed;
@@ -230,23 +257,35 @@ public sealed class WorkflowExecutionRunner
         return RunStepOutcome.Succeeded;
     }
 
-    private async Task<WorkflowActionResult> ExecuteActionAsync(
+    private async Task<ActionRunOutcome> ExecuteActionAsync(
         ActionExecutionState state,
         WorkflowActionContext context,
         CancellationToken cancellationToken)
     {
         DateTimeOffset now = _clock.UtcNow;
-        await UpsertActionAsync(state, ExecutionStatus.Running, context.Attempt, now, nextRetryAtUtc: null, result: null, cancellationToken).ConfigureAwait(false);
+        await UpsertActionAsync(
+            state,
+            ExecutionStatus.Running,
+            context.Attempt,
+            now,
+            nextRetryAtUtc: null,
+            result: null,
+            context.AttemptToken,
+            state.EffectStartedAtUtc,
+            cancellationToken).ConfigureAwait(false);
 
         IWorkflowActionExecutor? executor = _executorRegistry.Resolve(context.Action.Kind);
 
         if (executor is null)
         {
-            return WorkflowActionResult.Permanent("NoExecutor", $"No executor is registered for action kind '{context.Action.Kind}'.");
+            return new ActionRunOutcome(
+                WorkflowActionResult.Permanent("NoExecutor", $"No executor is registered for action kind '{context.Action.Kind}'."),
+                EffectStartedAtUtc: null);
         }
 
         using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(_options.ActionTimeout);
+        DateTimeOffset? effectStartedAtUtc = state.EffectStartedAtUtc;
 
         try
         {
@@ -254,7 +293,20 @@ public sealed class WorkflowExecutionRunner
                 .AcquireAsync($"action:{context.Action.Kind}", _options.ConcurrencyLimitFor(context.Action.Kind), timeoutCts.Token)
                 .ConfigureAwait(false);
 
-            return await executor.ExecuteAsync(context, timeoutCts.Token).ConfigureAwait(false);
+            effectStartedAtUtc ??= _clock.UtcNow;
+            await UpsertActionAsync(
+                state,
+                ExecutionStatus.Running,
+                context.Attempt,
+                effectStartedAtUtc.Value,
+                nextRetryAtUtc: null,
+                result: null,
+                context.AttemptToken,
+                effectStartedAtUtc,
+                cancellationToken).ConfigureAwait(false);
+
+            WorkflowActionResult result = await executor.ExecuteAsync(context, timeoutCts.Token).ConfigureAwait(false);
+            return new ActionRunOutcome(result, effectStartedAtUtc);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -263,11 +315,15 @@ public sealed class WorkflowExecutionRunner
         }
         catch (OperationCanceledException)
         {
-            return WorkflowActionResult.Retryable("TimedOut", $"Action exceeded the {_options.ActionTimeout.TotalSeconds:0}s timeout.");
+            return new ActionRunOutcome(
+                WorkflowActionResult.Retryable("TimedOut", $"Action exceeded the {_options.ActionTimeout.TotalSeconds:0}s timeout."),
+                effectStartedAtUtc);
         }
         catch (Exception exception)
         {
-            return WorkflowActionResult.Retryable("Faulted", exception.Message);
+            return new ActionRunOutcome(
+                WorkflowActionResult.Retryable("Faulted", exception.Message),
+                effectStartedAtUtc);
         }
     }
 
@@ -324,6 +380,8 @@ public sealed class WorkflowExecutionRunner
         DateTimeOffset timestamp,
         DateTimeOffset? nextRetryAtUtc,
         WorkflowActionResult? result,
+        string attemptToken,
+        DateTimeOffset? effectStartedAtUtc,
         CancellationToken cancellationToken)
     {
         bool terminalOrWaiting = status is ExecutionStatus.Succeeded or ExecutionStatus.Failed or ExecutionStatus.WaitingForRetry;
@@ -338,10 +396,17 @@ public sealed class WorkflowExecutionRunner
                 Attempt = attempt,
                 NextRetryAtUtc = nextRetryAtUtc,
                 ResultCode = result?.ResultCode ?? (terminalOrWaiting ? state.ResultCode : null),
-                Error = result is { IsSuccess: false } ? result.Message ?? result.ResultCode : (status == ExecutionStatus.Succeeded ? null : state.Error)
+                Error = result is { IsSuccess: false } ? result.Message ?? result.ResultCode : (status == ExecutionStatus.Succeeded ? null : state.Error),
+                AttemptToken = attemptToken,
+                EffectStartedAtUtc = effectStartedAtUtc
             },
             cancellationToken).ConfigureAwait(false);
     }
+
+    private static bool IsNonReplayableProcessAction(WorkflowActionKind kind)
+        => kind is WorkflowActionKind.ExecuteProcess
+            or WorkflowActionKind.ExecutePowerShell
+            or WorkflowActionKind.ExecuteCommand;
 
     private async Task TrySendFailureTrapsAsync(
         WorkflowActionContext context,
@@ -386,4 +451,8 @@ public sealed class WorkflowExecutionRunner
         Failed,
         WaitingForRetry
     }
+
+    private readonly record struct ActionRunOutcome(
+        WorkflowActionResult Result,
+        DateTimeOffset? EffectStartedAtUtc);
 }

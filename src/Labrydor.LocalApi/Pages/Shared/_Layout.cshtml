@@ -1,0 +1,52 @@
+@using System.Security.Claims
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] - Labrydor Local Console</title>
+    <link rel="stylesheet" href="/_content/Labrydor.LocalApi/console.css" />
+</head>
+<body>
+    <div class="shell">
+        <aside class="sidebar">
+            <div class="brand">
+                <strong>Labrydor</strong>
+                <span>Local Agent</span>
+            </div>
+            <nav>
+                <a href="/console">Dashboard</a>
+                <a href="/console/watches">Watches</a>
+                <a href="/console/workflows">Workflows</a>
+                <a href="/console/history">History</a>
+                <a href="/console/secrets">Secrets</a>
+                <a href="/console/health">Health</a>
+                <a href="/console/audit">Audit</a>
+                <a href="/console/diagnostics">Diagnostics</a>
+                <a href="/console/settings">Settings</a>
+            </nav>
+        </aside>
+        <main class="content">
+            <header class="topbar">
+                <div>
+                    <span class="badge">Single Agent</span>
+                    <span class="muted">@Environment.MachineName</span>
+                </div>
+                <div>
+                    @if (User.Identity?.IsAuthenticated == true)
+                    {
+                        <span class="muted">@User.FindFirstValue(ClaimTypes.Name) (@User.FindFirstValue(ClaimTypes.Role))</span>
+                        <form class="inline" method="post" action="/console/logout">
+                            @Html.AntiForgeryToken()
+                            <button type="submit">Sign out</button>
+                        </form>
+                    }
+                </div>
+            </header>
+            <section class="page">
+                @RenderBody()
+            </section>
+        </main>
+    </div>
+</body>
+</html>

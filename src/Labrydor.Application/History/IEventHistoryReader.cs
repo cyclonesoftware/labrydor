@@ -10,6 +10,10 @@ public interface IEventHistoryReader
 
     Task<IReadOnlyList<LogicalFilesystemEvent>> GetRecentLogicalEventsAsync(int limit, CancellationToken cancellationToken);
 
+    Task<HistoryPage<DurableFilesystemEvent>> QueryRawEventsAsync(RawEventHistoryQuery query, CancellationToken cancellationToken);
+
+    Task<HistoryPage<LogicalFilesystemEvent>> QueryLogicalEventsAsync(LogicalEventHistoryQuery query, CancellationToken cancellationToken);
+
     Task<EventTrace?> TraceRawEventAsync(FilesystemEventId rawEventId, CancellationToken cancellationToken);
 
     Task<EventTrace?> TraceLogicalEventAsync(LogicalFilesystemEventId logicalEventId, CancellationToken cancellationToken);

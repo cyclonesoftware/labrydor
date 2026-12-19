@@ -81,6 +81,62 @@ public sealed class ProcessActionExecutorTests : IDisposable
     }
 
     [WindowsOnlyFact]
+    public async Task ExecutePowerShellInterpolationResistsTypographicQuoteInjection()
+    {
+        // PowerShell treats U+2018..U+201B as single quotes; NTFS allows them in file names.
+        string observed = Path.Combine(_root, "observed.txt");
+        string injected = Path.Combine(_root, "injected-typographic.txt");
+        string eventPath = Path.Combine(_watch, "a\u2019; New-Item -ItemType File -Path " + injected + "; \u2018.csv");
+        string script = "Set-Content -LiteralPath '" + observed.Replace("'", "''", StringComparison.Ordinal) + "' -Encoding UTF8 -Value {event.path}";
+
+        WorkflowActionResult result = await Execute(
+            new ExecutePowerShellActionExecutor(),
+            eventPath,
+            (ProcessActionParameters.Script, script),
+            (ProcessActionParameters.AllowEventPathInterpolation, "true"));
+
+        Assert.Equal(WorkflowActionOutcome.Succeeded, result.Outcome);
+        Assert.False(File.Exists(injected));
+        Assert.Equal(eventPath, (await File.ReadAllTextAsync(observed)).TrimEnd());
+    }
+
+    [WindowsOnlyFact]
+    public async Task ExecuteCommandInterpolatesEventPathWithShellMetacharacters()
+    {
+        string observed = Path.Combine(_root, "observed.txt");
+        string injected = Path.Combine(_root, "injected-cmd.txt");
+        string eventPath = Path.Combine(_watch, "report & copy nul " + Path.GetFileName(injected) + " & ^ 100% (1).txt");
+        await File.WriteAllTextAsync(eventPath, "payload");
+
+        WorkflowActionResult result = await Execute(
+            new ExecuteCommandActionExecutor(),
+            eventPath,
+            (ProcessActionParameters.Command, "type {event.path} > \"" + observed + "\""),
+            (ProcessActionParameters.WorkingDirectory, _root),
+            (ProcessActionParameters.AllowEventPathInterpolation, "true"));
+
+        Assert.Equal(WorkflowActionOutcome.Succeeded, result.Outcome);
+        Assert.Equal("payload", (await File.ReadAllTextAsync(observed)).TrimEnd());
+        Assert.False(File.Exists(injected));
+    }
+
+    [WindowsOnlyFact]
+    public async Task ExecuteCommandPreservesAdministratorQuotedArguments()
+    {
+        string source = Path.Combine(_root, "source with spaces.txt");
+        string observed = Path.Combine(_root, "observed copy.txt");
+        await File.WriteAllTextAsync(source, "quoted");
+
+        WorkflowActionResult result = await Execute(
+            new ExecuteCommandActionExecutor(),
+            Path.Combine(_watch, "trigger.txt"),
+            (ProcessActionParameters.Command, "copy /Y \"" + source + "\" \"" + observed + "\""));
+
+        Assert.Equal(WorkflowActionOutcome.Succeeded, result.Outcome);
+        Assert.Equal("quoted", (await File.ReadAllTextAsync(observed)).TrimEnd());
+    }
+
+    [WindowsOnlyFact]
     public async Task ExecuteCommandBlocksEventPathInterpolationByDefault()
     {
         WorkflowActionResult result = await Execute(

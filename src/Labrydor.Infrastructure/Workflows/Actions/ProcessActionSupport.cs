@@ -5,6 +5,17 @@ namespace Labrydor.Infrastructure.Workflows.Actions;
 
 internal static class ProcessActionSupport
 {
+    /// <summary>Environment variable that carries the triggering event path into script actions.</summary>
+    public const string EventPathVariable = "LABRYDOR_EVENT_PATH";
+
+    /// <summary>Environment variable that carries the previous path of a rename into script actions.</summary>
+    public const string EventPreviousPathVariable = "LABRYDOR_EVENT_PREVIOUS_PATH";
+
+    /// <summary>Environment variable that carries the watch root into script actions.</summary>
+    public const string WatchRootVariable = "LABRYDOR_WATCH_ROOT";
+
+    private static readonly IReadOnlyDictionary<string, string> NoVariables = new Dictionary<string, string>();
+
     private static readonly string[] ScriptTokens =
     [
         "{event.path}",
@@ -16,7 +27,9 @@ internal static class ProcessActionSupport
         WorkflowActionContext context,
         string executable,
         IReadOnlyList<string> arguments,
-        out ExternalProcessLaunchRequest request)
+        out ExternalProcessLaunchRequest request,
+        IReadOnlyDictionary<string, string>? scriptVariables = null,
+        string? rawArguments = null)
     {
         request = new ExternalProcessLaunchRequest(
             executable,
@@ -47,12 +60,26 @@ internal static class ProcessActionSupport
             return environmentError;
         }
 
+        if (scriptVariables is { Count: > 0 })
+        {
+            // Event-derived values reach scripts only through these reserved variables; they take precedence
+            // over any same-named administrator variable so a script always sees the real event value.
+            Dictionary<string, string> merged = new(environment, StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, string> variable in scriptVariables)
+            {
+                merged[variable.Key] = variable.Value;
+            }
+
+            environment = merged;
+        }
+
         request = new ExternalProcessLaunchRequest(
             executable.Trim(),
             arguments,
             workingDirectory,
             environment,
-            ProcessActionParameters.GetOutputLimit(context.Action));
+            ProcessActionParameters.GetOutputLimit(context.Action),
+            rawArguments);
         return null;
     }
 
@@ -93,12 +120,21 @@ internal static class ProcessActionSupport
             .Replace("{event.previousPath}", context.TriggerEvent.PreviousPath ?? string.Empty, StringComparison.Ordinal)
             .Replace("{watch.root}", context.WatchRootPath, StringComparison.Ordinal);
 
+    /// <summary>
+    /// Prepares a PowerShell script. When interpolation is enabled, each path token becomes a reference to a
+    /// reserved environment variable (for example <c>${env:LABRYDOR_EVENT_PATH}</c>) rather than a quoted copy
+    /// of the path, so no file name can change the script's syntax. PowerShell accepts typographic quotes
+    /// (U+2018..U+201B) as string delimiters, which defeats literal escaping; variable references do not parse
+    /// their contents at all.
+    /// </summary>
     public static WorkflowActionResult? PreparePowerShellScript(
         WorkflowActionContext context,
         string script,
-        out string preparedScript)
+        out string preparedScript,
+        out IReadOnlyDictionary<string, string> scriptVariables)
     {
         preparedScript = script;
+        scriptVariables = NoVariables;
         if (!ContainsScriptToken(script))
         {
             return null;
@@ -110,21 +146,31 @@ internal static class ProcessActionSupport
                 "Script interpolation of event-derived paths is disabled by default. Pass the path as a structured argument, or explicitly enable interpolation.");
         }
 
+        scriptVariables = EventVariables(context);
         preparedScript = script
-            .Replace("{event.path}", PowerShellSingleQuotedLiteral(context.TriggerEvent.Path), StringComparison.Ordinal)
+            .Replace("{event.path}", "${env:" + EventPathVariable + "}", StringComparison.Ordinal)
             .Replace("{event.previousPath}", context.TriggerEvent.PreviousPath is null
                 ? "$null"
-                : PowerShellSingleQuotedLiteral(context.TriggerEvent.PreviousPath), StringComparison.Ordinal)
-            .Replace("{watch.root}", PowerShellSingleQuotedLiteral(context.WatchRootPath), StringComparison.Ordinal);
+                : "${env:" + EventPreviousPathVariable + "}", StringComparison.Ordinal)
+            .Replace("{watch.root}", "${env:" + WatchRootVariable + "}", StringComparison.Ordinal);
         return null;
     }
 
+    /// <summary>
+    /// Prepares a shell command. When interpolation is enabled, each path token becomes a double-quoted
+    /// expansion of a reserved environment variable (<c>"%LABRYDOR_EVENT_PATH%"</c> for cmd.exe,
+    /// <c>"$LABRYDOR_EVENT_PATH"</c> for sh). The shell expands the value once, inside quotes, so metacharacters
+    /// such as <c>&amp;</c>, <c>^</c>, <c>%</c> and <c>&gt;</c> in a file name stay literal. Windows file names cannot
+    /// contain <c>"</c>, so the value cannot close the quotes. Write the token unquoted; it supplies its own quotes.
+    /// </summary>
     public static WorkflowActionResult? PrepareCommandScript(
         WorkflowActionContext context,
         string script,
-        out string preparedScript)
+        out string preparedScript,
+        out IReadOnlyDictionary<string, string> scriptVariables)
     {
         preparedScript = script;
+        scriptVariables = NoVariables;
         if (!ContainsScriptToken(script))
         {
             return null;
@@ -136,10 +182,13 @@ internal static class ProcessActionSupport
                 "Command interpolation of event-derived paths is disabled by default. Pass the path through the environment, or explicitly enable interpolation.");
         }
 
+        scriptVariables = EventVariables(context);
         preparedScript = script
-            .Replace("{event.path}", CommandQuotedLiteral(context.TriggerEvent.Path), StringComparison.Ordinal)
-            .Replace("{event.previousPath}", CommandQuotedLiteral(context.TriggerEvent.PreviousPath ?? string.Empty), StringComparison.Ordinal)
-            .Replace("{watch.root}", CommandQuotedLiteral(context.WatchRootPath), StringComparison.Ordinal);
+            .Replace("{event.path}", ShellVariableReference(EventPathVariable), StringComparison.Ordinal)
+            .Replace("{event.previousPath}", context.TriggerEvent.PreviousPath is null
+                ? "\"\""
+                : ShellVariableReference(EventPreviousPathVariable), StringComparison.Ordinal)
+            .Replace("{watch.root}", ShellVariableReference(WatchRootVariable), StringComparison.Ordinal);
         return null;
     }
 
@@ -248,14 +297,24 @@ internal static class ProcessActionSupport
     private static bool ContainsScriptToken(string script)
         => ScriptTokens.Any(token => script.Contains(token, StringComparison.Ordinal));
 
-    private static string PowerShellSingleQuotedLiteral(string value)
-        => "'" + value.Replace("'", "''", StringComparison.Ordinal) + "'";
+    private static IReadOnlyDictionary<string, string> EventVariables(WorkflowActionContext context)
+    {
+        Dictionary<string, string> variables = new(StringComparer.OrdinalIgnoreCase)
+        {
+            [EventPathVariable] = context.TriggerEvent.Path,
+            [WatchRootVariable] = context.WatchRootPath
+        };
 
-    private static string CommandQuotedLiteral(string value)
-        => "\"" + value
-            .Replace("^", "^^", StringComparison.Ordinal)
-            .Replace("%", "%%", StringComparison.Ordinal)
-            .Replace("!", "^!", StringComparison.Ordinal)
-            .Replace("\"", "^\"", StringComparison.Ordinal)
-            + "\"";
+        if (context.TriggerEvent.PreviousPath is { } previousPath)
+        {
+            variables[EventPreviousPathVariable] = previousPath;
+        }
+
+        return variables;
+    }
+
+    private static string ShellVariableReference(string name)
+        => OperatingSystem.IsWindows()
+            ? "\"%" + name + "%\""
+            : "\"$" + name + "\"";
 }

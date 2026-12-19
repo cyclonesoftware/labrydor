@@ -31,20 +31,11 @@ Core V1 should prioritize:
 
 ## Current Implementation State
 
-As of 2026-08-30, the public core MVP execution plan set is complete as an integrated alpha. The
-runtime engine, Local API foundation, workflow actions, local security/audit, health/history/SNMP,
-Windows service operations, and public plugin SDK exist.
-
-Before core is normal-user ready, prioritize the remaining productization gap:
-
-- Persist active configuration in a durable source shared by `Labrydor.Agent` and `Labrydor.LocalApi`.
-- Add Agent-side watch monitor lifecycle management that starts and reloads monitor sessions from
-  active configuration.
-- Add a local user-facing administration surface. Prefer an ASP.NET Core local web console scoped to
-  one Agent over a fleet-style dashboard or desktop-only UI.
-- Update samples, README, packaging, smoke tests, and release checklist material.
-
-Do not start Enterprise fleet features in core while closing these local productization gaps.
+As of 2026-09-05, public core is a single-system Agent with durable configuration, in-process Local
+API/console, watch session lifecycle, crash-replay-safe action attempts, bounded history retention,
+smoke tests, samples, and a one-host Windows service publish path. The remaining public release work
+is sustained soak testing, external-connector integration harnesses, packaging, and documentation
+polish rather than missing engine foundations.
 
 ## Architecture Rules
 
@@ -54,7 +45,7 @@ Maintain clear layering:
 Labrydor.Domain
   -> Labrydor.Application
   -> Labrydor.Infrastructure
-  -> hosts such as Labrydor.Agent and Labrydor.LocalApi
+  -> the Agent host (owns the database; hosts the Local API/console in-process)
 ```
 
 Domain must not directly depend on ASP.NET Core, SQLite, Windows APIs, SNMP libraries, UI frameworks, or Enterprise modules.
@@ -62,6 +53,41 @@ Domain must not directly depend on ASP.NET Core, SQLite, Windows APIs, SNMP libr
 Filesystem event handlers must do minimal work. Durable queueing, correlation, rule evaluation, workflow scheduling, and action execution should happen off notification threads.
 
 Agents are autonomous. A valid local configuration must continue operating without any future Enterprise Controller connection.
+
+### Local host topology (single database owner)
+
+The Agent process is the single owner and writer of the local SQLite database. The local management
+surface — the Local API and the local console — is hosted **in the Agent process**, not as a separate
+process writing the same database file. No other process writes the Agent database directly.
+
+Management operations live in `Labrydor.Application` services (configuration, secrets, watch control,
+history, diagnostics, health). The local console calls these services in-process, so a configuration
+change is immediately visible to the running engine with no cross-process reload or file-lock
+contention. A future Enterprise Controller consumes the *same* Application operations as a **remote
+client over a versioned management contract**, never by writing the Agent database. Design that
+management contract to be language-neutral so the controller (or a future non-.NET agent) is not
+coupled to .NET serialization.
+
+Do not reintroduce a second process that writes the Agent SQLite file. If a management client must run
+out of process, it goes through the management contract, not the database.
+
+### Secret custody (holder, not issuer; decrypt where used)
+
+A secret is decrypted only in the process that executes the action using it — the Agent. The Agent seals
+local secrets with DPAPI (machine scope) and resolves `secret://` references at action-execution time,
+in-process. The local management surface (console and API) shows secret **references and metadata** —
+names, which workflows use them, when they were last rotated — never secret **values**.
+
+Labrydor is a **holder** of external credentials (SSH, third-party API, webhook, SFTP), not their issuer
+and not their system of record. Those credentials are issued by their external systems and entered by an
+operator; core stores working copies, and re-entry from the source system is the recovery path when a
+machine is lost. Any key generation core performs (for example an SSH keypair) stays local to the Agent
+that uses it; the private key never leaves that machine.
+
+Do not build a central secret vault, key escrow, cross-machine replication, or a mesh key hierarchy in
+core — those are Enterprise-tier concerns and do not belong in the public core. Core exposes neutral hooks
+only: the `ISecretStoreProvider` contract in `Labrydor.PluginSdk` and desired-state secret delivery in
+configuration packages, so an Enterprise implementation can supply a different store without forking core.
 
 ## Engineering Standards
 

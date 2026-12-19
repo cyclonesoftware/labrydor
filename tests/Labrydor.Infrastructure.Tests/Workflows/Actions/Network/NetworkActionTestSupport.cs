@@ -42,7 +42,8 @@ internal static class NetworkActionTestSupport
             watchRoot,
             action,
             trigger,
-            Attempt: 1);
+            Attempt: 1,
+            AttemptToken: "test-token");
     }
 }
 

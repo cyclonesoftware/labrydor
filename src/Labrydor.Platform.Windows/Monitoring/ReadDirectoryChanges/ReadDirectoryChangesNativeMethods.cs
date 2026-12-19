@@ -47,4 +47,9 @@ internal static partial class ReadDirectoryChangesNativeMethods
         out uint lpBytesReturned,
         IntPtr lpOverlapped,
         IntPtr lpCompletionRoutine);
+
+    /// <summary>Cancels every outstanding I/O on the handle, including a synchronous call on another thread.</summary>
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool CancelIoEx(SafeFileHandle hFile, IntPtr lpOverlapped);
 }

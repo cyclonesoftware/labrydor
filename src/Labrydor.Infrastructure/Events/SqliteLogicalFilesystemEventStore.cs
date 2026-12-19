@@ -1,4 +1,5 @@
 using Labrydor.Application.Events;
+using Labrydor.Application.History;
 using Labrydor.Domain.Events;
 using Labrydor.Domain.Watches;
 using Labrydor.Infrastructure.Persistence;
@@ -29,7 +30,69 @@ public sealed class SqliteLogicalFilesystemEventStore : ILogicalFilesystemEventS
         await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
 
+        await UpsertAsync(connection, null, logicalEvent, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task SaveCorrelationAsync(LogicalFilesystemEvent logicalEvent, FilesystemEventId rawEventId,
+        DateTimeOffset recordedAtUtc, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(logicalEvent);
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using SqliteTransaction transaction = connection.BeginTransaction();
+        await using SqliteCommand lookup = connection.CreateCommand();
+        lookup.Transaction = transaction;
+        // raw_event_id also recognizes legacy upserts interrupted before source association.
+        lookup.CommandText = """
+            SELECT id FROM logical_filesystem_events
+            WHERE raw_event_id = $raw OR id IN
+                (SELECT logical_event_id FROM logical_filesystem_event_sources WHERE raw_event_id = $raw)
+            LIMIT 2;
+            """;
+        lookup.Parameters.AddWithValue("$raw", rawEventId.ToString());
+        List<string> associated = new();
+        await using (SqliteDataReader reader = await lookup.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                associated.Add(reader.GetString(0));
+            }
+        }
+
+        if (associated.Count > 1)
+        {
+            throw new InvalidOperationException("Raw event has conflicting logical associations; operator investigation is required.");
+        }
+
+        if (associated.Count == 0)
+        {
+            await UpsertAsync(connection, transaction, logicalEvent, cancellationToken).ConfigureAwait(false);
+        }
+
+        await using SqliteCommand commit = connection.CreateCommand();
+        commit.Transaction = transaction;
+        commit.CommandText = """
+            INSERT OR IGNORE INTO logical_filesystem_event_sources
+                (logical_event_id, raw_event_id, recorded_at_utc) VALUES ($logical, $raw, $at);
+            UPDATE filesystem_events SET status = $processed, last_error = NULL
+            WHERE id = $raw AND status IN ($pending, $processing);
+            """;
+        commit.Parameters.AddWithValue("$logical", associated.Count == 0 ? logicalEvent.Id.ToString() : associated[0]);
+        commit.Parameters.AddWithValue("$raw", rawEventId.ToString());
+        commit.Parameters.AddWithValue("$at", SqliteLocalDatabase.FormatDateTime(recordedAtUtc));
+        commit.Parameters.AddWithValue("$processed", (int)DurableFilesystemEventStatus.Processed);
+        commit.Parameters.AddWithValue("$pending", (int)DurableFilesystemEventStatus.Pending);
+        commit.Parameters.AddWithValue("$processing", (int)DurableFilesystemEventStatus.Processing);
+        await commit.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task UpsertAsync(SqliteConnection connection, SqliteTransaction? transaction,
+        LogicalFilesystemEvent logicalEvent, CancellationToken cancellationToken)
+    {
+
         await using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText =
             """
             INSERT INTO logical_filesystem_events (
@@ -394,6 +457,86 @@ public sealed class SqliteLogicalFilesystemEventStore : ILogicalFilesystemEventS
         return events;
     }
 
+    public async Task<HistoryPage<LogicalFilesystemEvent>> QueryAsync(
+        LogicalEventHistoryQuery query,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        int pageSize = Math.Clamp(query.PageSize, 1, 500);
+        int page = Math.Max(1, query.Page);
+        int offset = (page - 1) * pageSize;
+
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand command = connection.CreateCommand();
+        List<string> conditions = new();
+
+        if (query.WatchId is { } watchId)
+        {
+            conditions.Add("watch_id = $watchId");
+            command.Parameters.AddWithValue("$watchId", watchId.ToString());
+        }
+
+        if (query.Status is { } status)
+        {
+            conditions.Add("status = $status");
+            command.Parameters.AddWithValue("$status", (int)status);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.PathContains))
+        {
+            conditions.Add("path LIKE $path ESCAPE '\\'");
+            command.Parameters.AddWithValue("$path", $"%{EscapeLike(query.PathContains.Trim())}%");
+        }
+
+        if (query.FromUtc is { } fromUtc)
+        {
+            conditions.Add("observed_at_utc >= $fromUtc");
+            command.Parameters.AddWithValue("$fromUtc", SqliteLocalDatabase.FormatDateTime(fromUtc));
+        }
+
+        if (query.ToUtc is { } toUtc)
+        {
+            conditions.Add("observed_at_utc <= $toUtc");
+            command.Parameters.AddWithValue("$toUtc", SqliteLocalDatabase.FormatDateTime(toUtc));
+        }
+
+        string where = conditions.Count == 0 ? string.Empty : $"WHERE {string.Join(" AND ", conditions)}";
+        await using SqliteCommand queryCommand = connection.CreateCommand();
+        queryCommand.CommandText =
+            $"""
+            {SelectLogicalEventColumns()}
+            {where}
+            ORDER BY sequence DESC
+            LIMIT $limit OFFSET $offset;
+            """;
+
+        foreach (SqliteParameter parameter in command.Parameters)
+        {
+            queryCommand.Parameters.AddWithValue(parameter.ParameterName, parameter.Value);
+        }
+
+        queryCommand.Parameters.AddWithValue("$limit", pageSize + 1);
+        queryCommand.Parameters.AddWithValue("$offset", offset);
+
+        List<LogicalFilesystemEvent> events = new();
+        await using SqliteDataReader reader = await queryCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            events.Add(ReadLogicalEvent(reader));
+        }
+
+        bool hasMore = events.Count > pageSize;
+        if (hasMore)
+        {
+            events.RemoveAt(events.Count - 1);
+        }
+
+        return new HistoryPage<LogicalFilesystemEvent>(events, page, pageSize, hasMore);
+    }
+
     public async Task<LogicalFilesystemEvent?> GetBySourceRawEventIdAsync(
         FilesystemEventId rawEventId,
         CancellationToken cancellationToken)
@@ -405,7 +548,7 @@ public sealed class SqliteLogicalFilesystemEventStore : ILogicalFilesystemEventS
         command.CommandText =
             $"""
             {SelectLogicalEventColumns()}
-            WHERE id IN (
+            WHERE raw_event_id = $rawEventId OR id IN (
                 SELECT logical_event_id
                 FROM logical_filesystem_event_sources
                 WHERE raw_event_id = $rawEventId
@@ -503,4 +646,10 @@ public sealed class SqliteLogicalFilesystemEventStore : ILogicalFilesystemEventS
             reader.GetInt32(14),
             reader.IsDBNull(15) ? null : reader.GetString(15));
     }
+
+    private static string EscapeLike(string value)
+        => value
+            .Replace(@"\", @"\\", StringComparison.Ordinal)
+            .Replace("%", @"\%", StringComparison.Ordinal)
+            .Replace("_", @"\_", StringComparison.Ordinal);
 }

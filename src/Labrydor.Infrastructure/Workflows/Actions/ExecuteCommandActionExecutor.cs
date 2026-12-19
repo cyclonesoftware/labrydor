@@ -34,7 +34,7 @@ public sealed class ExecuteCommandActionExecutor : IWorkflowActionExecutor
                 "A command parameter is required.");
         }
 
-        if (ProcessActionSupport.PrepareCommandScript(context, command, out string preparedCommand) is { } commandError)
+        if (ProcessActionSupport.PrepareCommandScript(context, command, out string preparedCommand, out IReadOnlyDictionary<string, string> scriptVariables) is { } commandError)
         {
             return commandError;
         }
@@ -42,8 +42,9 @@ public sealed class ExecuteCommandActionExecutor : IWorkflowActionExecutor
         string executable = ProcessActionParameters.Get(context.Action, ProcessActionParameters.ShellExecutable)
             ?? DefaultShellExecutable();
         IReadOnlyList<string> arguments = BuildShellArguments(preparedCommand);
+        string? rawArguments = OperatingSystem.IsWindows() ? BuildCmdCommandLine(preparedCommand) : null;
 
-        if (ProcessActionSupport.BuildCommonRequest(context, executable, arguments, out ExternalProcessLaunchRequest request) is { } requestError)
+        if (ProcessActionSupport.BuildCommonRequest(context, executable, arguments, out ExternalProcessLaunchRequest request, scriptVariables, rawArguments) is { } requestError)
         {
             return requestError;
         }
@@ -55,6 +56,13 @@ public sealed class ExecuteCommandActionExecutor : IWorkflowActionExecutor
 
     private static string DefaultShellExecutable()
         => OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
+
+    /// <summary>
+    /// cmd.exe /S strips exactly the first and last quote and runs the remainder verbatim, so the command keeps
+    /// the administrator's own quoting. Passing it through ArgumentList would rewrite inner quotes as \".
+    /// </summary>
+    private static string BuildCmdCommandLine(string command)
+        => "/D /S /C \"" + command + "\"";
 
     private static IReadOnlyList<string> BuildShellArguments(string command)
         => OperatingSystem.IsWindows()

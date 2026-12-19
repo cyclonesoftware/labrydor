@@ -1,4 +1,5 @@
 using Labrydor.Application.Events;
+using Labrydor.Application.History;
 using Labrydor.Application.Workflows;
 using Labrydor.Domain.Watches;
 using Labrydor.Domain.Workflows;
@@ -167,6 +168,29 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
         return executions;
     }
 
+    public async Task<int> RecoverOrphanedExecutionsAsync(
+        DateTimeOffset recoveredAtUtc,
+        CancellationToken cancellationToken)
+    {
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText =
+            """
+            UPDATE workflow_executions
+            SET status = $pending,
+                updated_at_utc = $recoveredAtUtc,
+                next_retry_at_utc = NULL
+            WHERE status = $running;
+            """;
+        command.Parameters.AddWithValue("$pending", (int)ExecutionStatus.Pending);
+        command.Parameters.AddWithValue("$running", (int)ExecutionStatus.Running);
+        command.Parameters.AddWithValue("$recoveredAtUtc", SqliteLocalDatabase.FormatDateTime(recoveredAtUtc));
+
+        return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<WorkflowExecutionState>> GetRecentWorkflowExecutionsAsync(
         int limit,
         CancellationToken cancellationToken)
@@ -210,6 +234,94 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
         }
 
         return executions;
+    }
+
+    public async Task<HistoryPage<WorkflowExecutionState>> QueryWorkflowExecutionsAsync(
+        WorkflowExecutionHistoryQuery query,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        int pageSize = Math.Clamp(query.PageSize, 1, 500);
+        int page = Math.Max(1, query.Page);
+        int offset = (page - 1) * pageSize;
+
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand command = connection.CreateCommand();
+        List<string> conditions = new();
+
+        if (query.WatchId is { } watchId)
+        {
+            conditions.Add("workflow_executions.watch_id = $watchId");
+            command.Parameters.AddWithValue("$watchId", watchId.ToString());
+        }
+
+        if (query.Status is { } status)
+        {
+            conditions.Add("workflow_executions.status = $status");
+            command.Parameters.AddWithValue("$status", (int)status);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.PathContains))
+        {
+            conditions.Add("logical_filesystem_events.path LIKE $path ESCAPE '\\'");
+            command.Parameters.AddWithValue("$path", $"%{EscapeLike(query.PathContains.Trim())}%");
+        }
+
+        if (query.FromUtc is { } fromUtc)
+        {
+            conditions.Add("workflow_executions.updated_at_utc >= $fromUtc");
+            command.Parameters.AddWithValue("$fromUtc", SqliteLocalDatabase.FormatDateTime(fromUtc));
+        }
+
+        if (query.ToUtc is { } toUtc)
+        {
+            conditions.Add("workflow_executions.updated_at_utc <= $toUtc");
+            command.Parameters.AddWithValue("$toUtc", SqliteLocalDatabase.FormatDateTime(toUtc));
+        }
+
+        string where = conditions.Count == 0 ? string.Empty : $"WHERE {string.Join(" AND ", conditions)}";
+        command.CommandText =
+            $"""
+            SELECT
+                workflow_executions.id,
+                workflow_executions.workflow_id,
+                workflow_executions.watch_id,
+                workflow_executions.logical_event_id,
+                workflow_executions.status,
+                workflow_executions.created_at_utc,
+                workflow_executions.updated_at_utc,
+                workflow_executions.started_at_utc,
+                workflow_executions.completed_at_utc,
+                workflow_executions.retry_count,
+                workflow_executions.next_retry_at_utc,
+                workflow_executions.last_error
+            FROM workflow_executions
+            LEFT JOIN logical_filesystem_events
+                ON logical_filesystem_events.id = workflow_executions.logical_event_id
+            {where}
+            ORDER BY workflow_executions.updated_at_utc DESC, workflow_executions.id
+            LIMIT $limit OFFSET $offset;
+            """;
+        command.Parameters.AddWithValue("$limit", pageSize + 1);
+        command.Parameters.AddWithValue("$offset", offset);
+
+        List<WorkflowExecutionState> executions = new();
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            executions.Add(ReadWorkflowExecution(reader));
+        }
+
+        bool hasMore = executions.Count > pageSize;
+        if (hasMore)
+        {
+            executions.RemoveAt(executions.Count - 1);
+        }
+
+        return new HistoryPage<WorkflowExecutionState>(executions, page, pageSize, hasMore);
     }
 
     public async Task<bool> ExistsForLogicalEventAsync(
@@ -257,7 +369,9 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
                 attempt,
                 next_retry_at_utc,
                 result_code,
-                error)
+                error,
+                attempt_token,
+                effect_started_at_utc)
             VALUES (
                 $id,
                 $workflowExecutionId,
@@ -270,7 +384,9 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
                 $attempt,
                 $nextRetryAtUtc,
                 $resultCode,
-                $error)
+                $error,
+                $attemptToken,
+                $effectStartedAtUtc)
             ON CONFLICT(id) DO UPDATE SET
                 workflow_execution_id = excluded.workflow_execution_id,
                 action_id = excluded.action_id,
@@ -282,7 +398,9 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
                 attempt = excluded.attempt,
                 next_retry_at_utc = excluded.next_retry_at_utc,
                 result_code = excluded.result_code,
-                error = excluded.error;
+                error = excluded.error,
+                attempt_token = excluded.attempt_token,
+                effect_started_at_utc = excluded.effect_started_at_utc;
             """;
         AddActionExecutionParameters(command, execution);
 
@@ -311,7 +429,9 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
                 attempt,
                 next_retry_at_utc,
                 result_code,
-                error
+                error,
+                attempt_token,
+                effect_started_at_utc
             FROM action_executions
             WHERE workflow_execution_id = $workflowExecutionId
             ORDER BY created_at_utc, id;
@@ -486,6 +606,8 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
         SqliteLocalDatabase.AddNullableDateTime(command.Parameters, "$nextRetryAtUtc", execution.NextRetryAtUtc);
         SqliteLocalDatabase.AddNullableString(command.Parameters, "$resultCode", execution.ResultCode);
         SqliteLocalDatabase.AddNullableString(command.Parameters, "$error", execution.Error);
+        SqliteLocalDatabase.AddNullableString(command.Parameters, "$attemptToken", execution.AttemptToken);
+        SqliteLocalDatabase.AddNullableDateTime(command.Parameters, "$effectStartedAtUtc", execution.EffectStartedAtUtc);
     }
 
     private static WorkflowExecutionState ReadWorkflowExecution(SqliteDataReader reader)
@@ -519,6 +641,14 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
             reader.GetInt32(8),
             reader.IsDBNull(9) ? null : SqliteLocalDatabase.ParseDateTime(reader.GetString(9)),
             reader.IsDBNull(10) ? null : reader.GetString(10),
-            reader.IsDBNull(11) ? null : reader.GetString(11));
+            reader.IsDBNull(11) ? null : reader.GetString(11),
+            reader.IsDBNull(12) ? null : reader.GetString(12),
+            reader.IsDBNull(13) ? null : SqliteLocalDatabase.ParseDateTime(reader.GetString(13)));
     }
+
+    private static string EscapeLike(string value)
+        => value
+            .Replace(@"\", @"\\", StringComparison.Ordinal)
+            .Replace("%", @"\%", StringComparison.Ordinal)
+            .Replace("_", @"\_", StringComparison.Ordinal);
 }

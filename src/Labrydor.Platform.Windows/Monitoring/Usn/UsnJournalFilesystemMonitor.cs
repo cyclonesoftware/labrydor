@@ -43,7 +43,28 @@ public sealed class UsnJournalFilesystemMonitor : IFilesystemMonitor
         return OperatingSystem.IsWindows() &&
             target.PathKind == MonitorPathKind.Local &&
             TryGetRoot(target.RootPath, out string? rootPath) &&
-            IsSupportedLocalVolume(rootPath);
+            IsSupportedLocalVolume(rootPath) &&
+            CanOpenJournal(target.RootPath);
+    }
+
+    /// <summary>
+    /// Probes the journal the way the scan cycle will use it. Reading the USN journal needs a volume handle,
+    /// which a non-administrator account (such as the default virtual service account) is denied. Declining
+    /// here lets automatic selection fall back to ReadDirectoryChangesW, instead of starting a session that
+    /// reports Degraded on every cycle and drives a full reconciliation rescan each time.
+    /// </summary>
+    private bool CanOpenJournal(string rootPath)
+    {
+        try
+        {
+            // The Windows reader completes synchronously; selection is a one-off at session start.
+            _reader.QueryVolumeAsync(rootPath, CancellationToken.None).AsTask().GetAwaiter().GetResult();
+            return true;
+        }
+        catch (Exception exception) when (exception is UsnJournalException or UnauthorizedAccessException or IOException)
+        {
+            return false;
+        }
     }
 
     public Task<IFilesystemMonitorSession> StartAsync(

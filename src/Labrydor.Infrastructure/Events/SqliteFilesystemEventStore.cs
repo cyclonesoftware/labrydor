@@ -1,5 +1,6 @@
 using System.Globalization;
 using Labrydor.Application.Events;
+using Labrydor.Application.History;
 using Labrydor.Application.Persistence;
 using Labrydor.Application.Time;
 using Labrydor.Domain.Events;
@@ -38,6 +39,17 @@ public sealed class SqliteFilesystemEventStore : IFilesystemEventStore
     public async Task InitializeAsync(CancellationToken cancellationToken)
     {
         await _migrator.MigrateAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<int> RecoverProcessingAsync(CancellationToken cancellationToken)
+    {
+        await using SqliteConnection connection = OpenConnection();
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "UPDATE filesystem_events SET status = $pending WHERE status = $processing;";
+        command.Parameters.AddWithValue("$pending", (int)DurableFilesystemEventStatus.Pending);
+        command.Parameters.AddWithValue("$processing", (int)DurableFilesystemEventStatus.Processing);
+        return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<DurableFilesystemEvent> EnqueueAsync(
@@ -253,10 +265,11 @@ public sealed class SqliteFilesystemEventStore : IFilesystemEventStore
             UPDATE filesystem_events
             SET status = $status,
                 last_error = $lastError
-            WHERE id = $id;
+            WHERE id = $id AND status != $processed;
             """;
         command.Parameters.AddWithValue("$status", (int)DurableFilesystemEventStatus.Failed);
         command.Parameters.AddWithValue("$lastError", error.Trim());
+        command.Parameters.AddWithValue("$processed", (int)DurableFilesystemEventStatus.Processed);
         command.Parameters.AddWithValue("$id", eventId.ToString());
 
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -386,8 +399,99 @@ public sealed class SqliteFilesystemEventStore : IFilesystemEventStore
         return events;
     }
 
+    public async Task<HistoryPage<DurableFilesystemEvent>> QueryAsync(
+        RawEventHistoryQuery query,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        int pageSize = Math.Clamp(query.PageSize, 1, 500);
+        int page = Math.Max(1, query.Page);
+        int offset = (page - 1) * pageSize;
+
+        await using SqliteConnection connection = OpenConnection();
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand command = connection.CreateCommand();
+        List<string> conditions = new();
+
+        if (query.WatchId is { } watchId)
+        {
+            conditions.Add("watch_id = $watchId");
+            command.Parameters.AddWithValue("$watchId", watchId.ToString());
+        }
+
+        if (query.Status is { } status)
+        {
+            conditions.Add("status = $status");
+            command.Parameters.AddWithValue("$status", (int)status);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.PathContains))
+        {
+            conditions.Add("path LIKE $path ESCAPE '\\'");
+            command.Parameters.AddWithValue("$path", $"%{EscapeLike(query.PathContains.Trim())}%");
+        }
+
+        if (query.FromUtc is { } fromUtc)
+        {
+            conditions.Add("observed_at_utc >= $fromUtc");
+            command.Parameters.AddWithValue("$fromUtc", SqliteLocalDatabase.FormatDateTime(fromUtc));
+        }
+
+        if (query.ToUtc is { } toUtc)
+        {
+            conditions.Add("observed_at_utc <= $toUtc");
+            command.Parameters.AddWithValue("$toUtc", SqliteLocalDatabase.FormatDateTime(toUtc));
+        }
+
+        string where = conditions.Count == 0 ? string.Empty : $"WHERE {string.Join(" AND ", conditions)}";
+        command.CommandText =
+            $"""
+            SELECT
+                sequence,
+                id,
+                watch_id,
+                kind,
+                path,
+                previous_path,
+                observed_at_utc,
+                recorded_at_utc,
+                status,
+                attempts,
+                last_error
+            FROM filesystem_events
+            {where}
+            ORDER BY sequence DESC
+            LIMIT $limit OFFSET $offset;
+            """;
+        command.Parameters.AddWithValue("$limit", pageSize + 1);
+        command.Parameters.AddWithValue("$offset", offset);
+
+        List<DurableFilesystemEvent> events = new();
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            events.Add(ReadEvent(reader));
+        }
+
+        bool hasMore = events.Count > pageSize;
+        if (hasMore)
+        {
+            events.RemoveAt(events.Count - 1);
+        }
+
+        return new HistoryPage<DurableFilesystemEvent>(events, page, pageSize, hasMore);
+    }
+
     private SqliteConnection OpenConnection()
         => SqliteLocalDatabase.OpenConnection(_databasePath);
+
+    private static string EscapeLike(string value)
+        => value
+            .Replace(@"\", @"\\", StringComparison.Ordinal)
+            .Replace("%", @"\%", StringComparison.Ordinal)
+            .Replace("_", @"\_", StringComparison.Ordinal);
 
     private static DurableFilesystemEvent ReadEvent(SqliteDataReader reader)
     {

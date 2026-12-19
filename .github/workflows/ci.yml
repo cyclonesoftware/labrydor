@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    # Weekly re-check so advisories published after the last commit still fail visibly.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: Build, test, and audit (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            9.0.x
+
+      # Restore runs NuGetAudit (Directory.Build.props). A moderate or higher advisory fails here.
+      - name: Restore
+        run: dotnet restore Labrydor.sln
+
+      - name: Build
+        run: dotnet build Labrydor.sln -c Release --no-restore
+
+      - name: Test
+        run: dotnet test Labrydor.sln -c Release --no-build --logger trx --results-directory TestResults
+
+      # Belt and braces: an explicit transitive vulnerability report that fails on any finding,
+      # independent of the restore-time audit level.
+      - name: Dependency advisory report
+        shell: pwsh
+        run: |
+          $report = dotnet list Labrydor.sln package --vulnerable --include-transitive 2>&1 | Out-String
+          Write-Output $report
+          if ($LASTEXITCODE -ne 0) { throw "dotnet list package failed." }
+          if ($report -match 'has the following vulnerable packages') { throw "Vulnerable packages found." }
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults/*.trx
+          if-no-files-found: ignore

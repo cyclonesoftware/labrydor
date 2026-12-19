@@ -6,10 +6,13 @@ single-system Windows service. It applies to the public Labrydor core product.
 ## Overview
 
 The Labrydor Agent is a .NET worker process that monitors filesystems, evaluates watches, runs
-workflows, and serves local operations. It hosts itself as a Windows service through
-`AddWindowsService`, so the same build runs interactively (for testing) or under the Service Control
-Manager (SCM). When run as a service it reports the service name `LabrydorAgent` and routes lifetime
-logging to the Windows Event Log.
+workflows, and serves local operations. The **same process** hosts the Local API and Local Console.
+There is one deployable and one Windows service. Do not run `Labrydor.LocalApi` as a second
+production process against the Agent database.
+
+It hosts itself as a Windows service through `AddWindowsService`, so the same build runs
+interactively (for testing) or under the Service Control Manager (SCM). When run as a service it
+reports the service name `LabrydorAgent` and routes lifetime logging to the Windows Event Log.
 
 The Agent is autonomous: with a valid local configuration it keeps monitoring and processing without
 any external controller.
@@ -23,7 +26,12 @@ any external controller.
 
 ## Installing
 
-1. Publish or copy the Agent to a program directory, for example `C:\Program Files\Labrydor\`.
+1. Publish the Agent (one host) to a program directory, for example `C:\Program Files\Labrydor\`:
+
+   ```powershell
+   .\scripts\Publish-LabrydorAgent.ps1 -OutputDirectory 'C:\Program Files\Labrydor'
+   ```
+
 2. From an elevated PowerShell prompt, run the install script:
 
    ```powershell
@@ -31,7 +39,9 @@ any external controller.
    ```
 
    This registers an automatically-starting service, creates the data directory
-   (`C:\ProgramData\Labrydor` by default), and configures automatic restart on failure.
+   (`C:\ProgramData\Labrydor` by default), writes `appsettings.Production.json` next to the binary so
+   `Storage:DatabasePath` is `C:\ProgramData\Labrydor\data\labrydor-agent.db`, grants the service
+   account Modify on that directory, and configures automatic restart on failure.
 3. Grant the service account access to the data directory and the folders you intend to watch (see
    [Service account and least privilege](#service-account-and-least-privilege)).
 4. Start the service:
@@ -52,6 +62,18 @@ By default the install script runs the service under the **virtual service accou
 `NT SERVICE\LabrydorAgent`, which the SCM provisions automatically from the service name. This is the
 recommended low-privilege identity because it has no interactive logon, no network identity by
 default, and a scoped profile.
+
+Confirm the installed logon identity before starting the service:
+
+```powershell
+Get-CimInstance Win32_Service -Filter "Name='LabrydorAgent'" | Select-Object Name, StartName
+```
+
+The default `StartName` must be `NT SERVICE\LabrydorAgent`. Older install scripts could register
+LocalSystem despite documenting the virtual account. Replacing program files does not change an
+existing service identity; stop and uninstall that registration, then reinstall with the corrected
+script and the same data directory. The uninstall script preserves local data. Recheck watched-folder
+and destination permissions under the new identity before starting it.
 
 Grant the account only what it needs:
 
@@ -141,11 +163,33 @@ After installing and starting the service:
    Get-WinEvent -ProviderName 'LabrydorAgent' -MaxEvents 20
    ```
 
-3. Confirm the database was created and migrated at your configured `DatabasePath`.
-4. If the Local API host is deployed, confirm `GET /health` returns healthy (the Local API requires
-   authentication for every other endpoint).
+3. Confirm the database was created and migrated at `C:\ProgramData\Labrydor\data\labrydor-agent.db`
+   (or your configured `DatabasePath`).
+4. Confirm `GET /health` returns healthy, then open `http://127.0.0.1:5075/console`. Every `/api`
+   route requires authentication. Follow [local-smoke-test.md](local-smoke-test.md) to configure a
+   watch, drop a file, and verify history.
+
+Known limitations, including DPAPI machine-scope for secrets, are listed in
+[limitations.md](limitations.md).
 
 ## Troubleshooting
+
+### Recover a forgotten local admin password
+
+Stop the Windows service (or the interactive Agent) first. In a local terminal with access to the
+Agent data directory, run the published Agent with the **same database path**:
+
+```powershell
+$env:Storage__DatabasePath = 'C:\ProgramData\Labrydor\data\labrydor-agent.db'
+& 'C:\Program Files\Labrydor\Labrydor.Agent.exe' --reset-admin-password
+```
+
+Enter a new password at the hidden prompt. Recovery runs inside the Agent without starting its
+listeners or workflow workers, resets the `admin` console password, revokes that account's API tokens
+and prior console sessions, and records the operation in audit history. Other accounts, configuration,
+workflows, history, and stored secrets are preserved. Restart the service and sign in as `admin`.
+For automation, supply the password on standard input; do not put it in command arguments or settings.
+This command requires access to an existing database and must not run alongside another Agent using it.
 
 | Symptom | Check |
 | --- | --- |

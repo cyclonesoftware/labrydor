@@ -1,0 +1,55 @@
+@page "/console"
+@model Labrydor.LocalApi.Pages.Console.IndexModel
+@{
+    ViewData["Title"] = "Dashboard";
+}
+
+<h1>Dashboard</h1>
+@if (!string.IsNullOrWhiteSpace(Model.Message))
+{
+    <div class="message">@Model.Message</div>
+}
+<div class="grid">
+    <div class="card">
+        <h2>Agent Health</h2>
+        <p class="@Model.HealthClass">@Model.HealthStatus</p>
+        <p class="muted">Computed @Model.ObservedAtUtc</p>
+    </div>
+    <div class="card">
+        <h2>Configuration</h2>
+        <p>Version @Model.ConfigurationVersion</p>
+        <p class="muted">@Model.WatchCount watches, @Model.WorkflowCount workflows</p>
+    </div>
+    <div class="card">
+        <h2>Event Queue</h2>
+        <p>@Model.QueuePressure</p>
+        <p class="muted">Raw pending @Model.PendingRawEvents</p>
+    </div>
+</div>
+
+<div class="panel" style="margin-top:14px">
+    <h2>Recent Workflow Executions</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Status</th>
+                <th>Workflow</th>
+                <th>Watch</th>
+                <th>Updated</th>
+                <th>Error</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var execution in Model.RecentWorkflows)
+            {
+                <tr>
+                    <td>@execution.Status</td>
+                    <td>@execution.WorkflowId</td>
+                    <td>@execution.WatchId</td>
+                    <td>@execution.UpdatedAtUtc</td>
+                    <td>@execution.LastError</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>

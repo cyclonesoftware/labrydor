@@ -42,6 +42,8 @@ public sealed class WriteStructuredLogActionExecutor : IWorkflowActionExecutor
             ["actionId"] = context.Action.Id.ToString(),
             ["logicalEventId"] = context.TriggerEvent.Id.ToString(),
             ["correlationId"] = context.TriggerEvent.CorrelationId ?? string.Empty,
+            ["attemptToken"] = context.AttemptToken,
+            ["attempt"] = context.Attempt.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["eventKind"] = context.TriggerEvent.Kind.ToString(),
             ["path"] = context.TriggerEvent.Path
         };

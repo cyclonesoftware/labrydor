@@ -16,7 +16,7 @@ public sealed class CreateDirectoryActionExecutor : IWorkflowActionExecutor
 
     private static WorkflowActionResult Run(WorkflowActionContext context)
     {
-        string? path = FilesystemActionParameters.Get(context.Action, FilesystemActionParameters.Path);
+        string? path = FilesystemActionSupport.GetPathParameter(context, FilesystemActionParameters.Path);
         if (string.IsNullOrWhiteSpace(path))
         {
             return WorkflowActionResult.Permanent(FilesystemActionResultCodes.InvalidParameters, "A 'path' parameter is required.");
@@ -29,12 +29,13 @@ public sealed class CreateDirectoryActionExecutor : IWorkflowActionExecutor
 
         try
         {
-            if (Directory.Exists(target))
+            using ActionFileSystem fileSystem = new();
+            if (fileSystem.DirectoryExists(target))
             {
                 return WorkflowActionResult.Succeeded(FilesystemActionResultCodes.Skipped, $"Directory '{target}' already exists.");
             }
 
-            Directory.CreateDirectory(target);
+            fileSystem.CreateDirectory(target);
             return WorkflowActionResult.Succeeded(FilesystemActionResultCodes.DirectoryCreated, $"Created '{target}'.");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

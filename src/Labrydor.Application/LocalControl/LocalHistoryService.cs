@@ -47,6 +47,21 @@ public sealed class LocalHistoryService : IEventHistoryReader, IExecutionHistory
     public Task<IReadOnlyList<LogicalFilesystemEvent>> GetRecentLogicalEventsAsync(int limit, CancellationToken cancellationToken)
         => _logicalEventStore.GetRecentAsync(Clamp(limit), cancellationToken);
 
+    public Task<HistoryPage<DurableFilesystemEvent>> QueryRawEventsAsync(
+        RawEventHistoryQuery query,
+        CancellationToken cancellationToken)
+        => _eventStore.QueryAsync(Normalize(query), cancellationToken);
+
+    public Task<HistoryPage<LogicalFilesystemEvent>> QueryLogicalEventsAsync(
+        LogicalEventHistoryQuery query,
+        CancellationToken cancellationToken)
+        => _logicalEventStore.QueryAsync(Normalize(query), cancellationToken);
+
+    public Task<HistoryPage<WorkflowExecutionState>> QueryWorkflowExecutionsAsync(
+        WorkflowExecutionHistoryQuery query,
+        CancellationToken cancellationToken)
+        => _workflowStore.QueryWorkflowExecutionsAsync(Normalize(query), cancellationToken);
+
     public async Task<WorkflowExecutionDetail?> GetDetailAsync(
         WorkflowExecutionId executionId,
         CancellationToken cancellationToken)
@@ -162,4 +177,15 @@ public sealed class LocalHistoryService : IEventHistoryReader, IExecutionHistory
         > 500 => 500,
         _ => limit
     };
+
+    private static int NormalizePage(int page) => page < 1 ? 1 : page;
+
+    private static RawEventHistoryQuery Normalize(RawEventHistoryQuery query)
+        => query with { Page = NormalizePage(query.Page), PageSize = Clamp(query.PageSize) };
+
+    private static LogicalEventHistoryQuery Normalize(LogicalEventHistoryQuery query)
+        => query with { Page = NormalizePage(query.Page), PageSize = Clamp(query.PageSize) };
+
+    private static WorkflowExecutionHistoryQuery Normalize(WorkflowExecutionHistoryQuery query)
+        => query with { Page = NormalizePage(query.Page), PageSize = Clamp(query.PageSize) };
 }

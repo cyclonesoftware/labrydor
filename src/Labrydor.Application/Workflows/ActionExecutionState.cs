@@ -14,4 +14,6 @@ public sealed record ActionExecutionState(
     int Attempt,
     DateTimeOffset? NextRetryAtUtc,
     string? ResultCode,
-    string? Error);
+    string? Error,
+    string? AttemptToken = null,
+    DateTimeOffset? EffectStartedAtUtc = null);

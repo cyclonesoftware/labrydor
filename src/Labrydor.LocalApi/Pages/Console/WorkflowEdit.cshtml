@@ -1,0 +1,74 @@
+@page "/console/workflows/edit"
+@model Labrydor.LocalApi.Pages.Console.WorkflowEditModel
+@{ ViewData["Title"] = Model.Heading; }
+
+<div class="workflow-builder" id="workflow-builder">
+    <header class="builder-heading">
+        <div><a href="/console/workflows">← Workflows</a><p class="eyebrow">WORKFLOW SETUP</p><h1>@Model.Heading</h1>
+            <p class="muted">Turn a file event into a sequence of actions. Review everything before it goes live.</p></div>
+        <div class="draft-tools"><span id="draft-status" role="status">Unsaved draft</span><button type="button" id="save-draft">Save draft in this browser</button></div>
+    </header>
+    <noscript><div class="message error">JavaScript is required for the guided workflow editor.</div></noscript>
+    <div id="draft-banner" class="message row" hidden><span>A draft is saved in this browser.</span><button type="button" id="restore-draft">Restore draft</button><button type="button" id="discard-draft">Discard saved draft</button></div>
+    <div id="version-banner" class="message" hidden>Configuration has changed since this draft was saved. Review the current watches and actions before continuing. <button type="button" id="rebase-draft">Review against current configuration</button></div>
+    <div id="permission-note" class="message" hidden>Your role can view workflows but cannot change or test them.</div>
+    <ol class="builder-progress" aria-label="Workflow setup progress">
+        <li><button type="button" data-go="0"><span>1</span>Trigger</button></li>
+        <li><button type="button" data-go="1"><span>2</span>Actions</button></li>
+        <li><button type="button" data-go="2"><span>3</span>Check &amp; test</button></li>
+        <li><button type="button" data-go="3"><span>4</span>Review</button></li>
+    </ol>
+    <div id="builder-errors" class="message error" role="alert" tabindex="-1" hidden></div>
+    <form method="post" id="builder-form" novalidate>
+        @Html.AntiForgeryToken()
+        <fieldset id="builder-fields">
+            <section class="builder-panel" data-stage="0" aria-labelledby="trigger-heading">
+                <div class="section-heading"><p class="eyebrow">01 / TRIGGER</p><h2 id="trigger-heading" tabindex="-1">When should this workflow run?</h2><p class="muted">Start with a folder and the events you want to respond to.</p></div>
+                <label>Workflow name <input data-field="name" placeholder="For example, archive incoming invoices" maxlength="200" /></label>
+                <label>Folder trigger <select data-field="triggerMode"><option value="new">Create a new folder watch</option><option value="existing">Use an existing watch</option><option value="keep">Keep current watches / attach later</option></select></label>
+                <div id="trigger-new" class="stack">
+                    <div class="grid"><label>Watch name <input data-field="watchName" placeholder="Incoming invoices" /></label><label>Folder path on this Agent <input data-field="rootPath" placeholder="C:\Incoming" /></label></div>
+                    <p class="field-help">Use a full local path or UNC share accessible to the Agent. This is a folder on the Agent, even when you are reviewing remotely.</p>
+                    <fieldset class="event-options"><legend>Run when</legend><div id="event-kinds" class="grid"></div></fieldset>
+                    <details><summary>File filters and monitoring</summary><div class="stack advanced-fields">
+                        <div class="grid"><label>Include file names <textarea data-field="includePatterns" placeholder="*.pdf&#10;*.csv"></textarea></label><label>Exclude file names <textarea data-field="excludePatterns" placeholder="*.tmp"></textarea></label></div>
+                        <p class="field-help">One wildcard pattern per line. Leave includes empty to accept all names. Advanced filters remain available in the watch editor.</p>
+                        <label>Monitoring mode <select data-field="monitoringMode"><option value="Automatic">Automatic (recommended)</option><option value="UsnJournal">USN Journal</option><option value="ReadDirectoryChanges">ReadDirectoryChanges</option><option value="Polling">Polling</option></select></label>
+                    </div></details>
+                </div>
+                <div id="trigger-existing" class="stack" hidden><label>Existing watch <select data-field="watchId" id="watch-choice"></select></label><div id="watch-details" class="message"></div></div>
+                <div id="trigger-keep" class="message" hidden></div>
+            </section>
+            <section class="builder-panel" data-stage="1" aria-labelledby="actions-heading" hidden>
+                <div class="section-heading"><p class="eyebrow">02 / ACTIONS</p><h2 id="actions-heading" tabindex="-1">What happens next?</h2><p class="muted">Actions run from top to bottom. Use the arrows to change their order.</p></div>
+                <div class="action-picker"><label>Add an action <select id="action-kind"></select></label><button type="button" class="primary" id="add-action">Add action</button></div>
+                <p class="field-help">Use <code>{event.path}</code> for the triggering file. Store credentials in <a href="/console/secrets" target="_blank" rel="noopener">Secrets</a> and enter their <code>secret://name</code> references here.</p>
+                <div id="action-cards" class="stack"></div>
+                <datalist id="secret-references"></datalist>
+            </section>
+            <section class="builder-panel" data-stage="2" aria-labelledby="check-heading" hidden>
+                <div class="section-heading"><p class="eyebrow">03 / CHECK &amp; TEST</p><h2 id="check-heading" tabindex="-1">Check before going live</h2><p class="muted">Validation checks the configuration. An optional real test executes the sequence once.</p></div>
+                <div class="check-card"><div><h3>Validate configuration</h3><p class="muted">Check required fields, action options, and watch links without executing actions.</p></div><button type="button" class="primary" id="validate-draft">Validate workflow</button></div>
+                <div id="validation-result" class="message" role="status" hidden></div>
+                <details id="test-section"><summary>Run an optional real test</summary><div class="stack advanced-fields">
+                    <div class="risk-note">This runs real actions: files may change, commands may execute, and messages may be sent. Use a disposable sample and safe destinations.</div>
+                    <label>Full path to a sample file on this Agent <input id="sample-file" placeholder="C:\Incoming\sample.pdf" /></label>
+                    <p class="field-help">The sample must be inside the selected watch folder. The test uses a FileCreated event and bypasses watch filters. It does not activate the draft or add an execution to history.</p>
+                    <label class="check-label"><input type="checkbox" id="confirm-test" /> I understand this test executes real actions.</label>
+                    <button type="button" id="run-test">Run real test</button><div id="test-results" role="status" hidden></div>
+                </div></details>
+            </section>
+            <section class="builder-panel" data-stage="3" aria-labelledby="review-heading" hidden>
+                <div class="section-heading"><p class="eyebrow">04 / REVIEW</p><h2 id="review-heading" tabindex="-1">Ready to turn it on?</h2><p class="muted">Activation applies the full sequence and its watch changes immediately.</p></div>
+                <h3 id="review-name"></h3><ol id="review-sequence" class="review-sequence"></ol>
+                <div class="review-impact"><h3>What will change</h3><ul id="review-impact"></ul></div>
+                <p id="review-test" class="muted"></p>
+                <label class="check-label"><input type="checkbox" id="confirm-activation" /> I have reviewed these changes and want to activate this workflow.</label>
+                <button type="button" class="primary" id="activate-draft">Activate workflow</button>
+            </section>
+        </fieldset>
+        <footer class="builder-footer"><button type="button" id="previous-stage">Back</button><span id="step-position" class="muted"></span><button type="button" class="primary" id="next-stage">Continue to actions →</button></footer>
+    </form>
+</div>
+<script type="application/json" id="workflow-bootstrap">@Html.Raw(Model.BootstrapJson)</script>
+<script src="~/_content/Labrydor.LocalApi/workflow-editor.js" asp-append-version="true" defer></script>

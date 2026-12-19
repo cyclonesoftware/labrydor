@@ -1,0 +1,34 @@
+@page "/console/health"
+@model Labrydor.LocalApi.Pages.Console.HealthModel
+@{
+    ViewData["Title"] = "Health";
+}
+
+<h1>Health</h1>
+<p class="muted">Computed at @Model.ObservedAtUtc. Reaching this page means the local Agent process is running.</p>
+<table>
+    <thead>
+        <tr>
+            <th>Component</th>
+            <th>Status</th>
+            <th>Summary</th>
+            <th>Findings</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var component in Model.Components)
+        {
+            <tr>
+                <td>@component.Name</td>
+                <td>@component.Status</td>
+                <td>@component.Summary</td>
+                <td>
+                    @foreach (var finding in component.Findings)
+                    {
+                        <div>@finding.Code: @finding.Message</div>
+                    }
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>

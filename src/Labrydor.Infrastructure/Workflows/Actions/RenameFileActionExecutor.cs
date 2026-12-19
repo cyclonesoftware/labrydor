@@ -16,12 +16,15 @@ public sealed class RenameFileActionExecutor : IWorkflowActionExecutor
 
     private static WorkflowActionResult Run(WorkflowActionContext context)
     {
-        if (FilesystemActionSupport.ResolveSourceFile(context, out string source) is { } sourceError)
+        if (FilesystemActionSupport.ResolveWithinRoot(
+                context.WatchRootPath,
+                FilesystemActionSupport.SourceCandidate(context),
+                out string source) is { } sourcePathError)
         {
-            return sourceError;
+            return sourcePathError;
         }
 
-        string? newName = FilesystemActionParameters.Get(context.Action, FilesystemActionParameters.NewName);
+        string? newName = FilesystemActionSupport.GetPathParameter(context, FilesystemActionParameters.NewName);
         if (string.IsNullOrWhiteSpace(newName))
         {
             return WorkflowActionResult.Permanent(FilesystemActionResultCodes.InvalidParameters, "A 'newName' parameter is required.");
@@ -45,7 +48,27 @@ public sealed class RenameFileActionExecutor : IWorkflowActionExecutor
 
         try
         {
-            if (File.Exists(destination))
+            using ActionFileSystem fileSystem = new();
+            if (!fileSystem.FileExists(source))
+            {
+                if (context.IsCrashReplay && fileSystem.FileExists(destination))
+                {
+                    return WorkflowActionResult.Succeeded(
+                        FilesystemActionResultCodes.AlreadyRenamed,
+                        $"Source is absent and renamed target '{destination}' exists for replay token '{context.AttemptToken}'.");
+                }
+
+                return WorkflowActionResult.Permanent(
+                    FilesystemActionResultCodes.SourceMissing,
+                    $"Source file '{source}' does not exist.");
+            }
+
+            if (FilesystemActionSupport.BlockIfReparse(source) is { } reparseError)
+            {
+                return reparseError;
+            }
+
+            if (fileSystem.FileExists(destination))
             {
                 switch (policy)
                 {
@@ -58,7 +81,7 @@ public sealed class RenameFileActionExecutor : IWorkflowActionExecutor
                 }
             }
 
-            File.Move(source, destination, overwrite: policy == OverwritePolicy.Overwrite);
+            fileSystem.MoveFile(source, destination, overwrite: policy == OverwritePolicy.Overwrite);
             return WorkflowActionResult.Succeeded(FilesystemActionResultCodes.Renamed, $"Renamed to '{destination}'.");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

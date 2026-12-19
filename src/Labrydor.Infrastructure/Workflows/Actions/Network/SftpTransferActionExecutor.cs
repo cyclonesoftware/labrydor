@@ -77,17 +77,34 @@ public sealed class SftpTransferActionExecutor : IWorkflowActionExecutor
             password,
             direction,
             localPath,
-            remotePath);
+            remotePath,
+            context.AttemptToken);
 
         try
         {
-            await _transferClient.TransferAsync(request, cancellationToken).ConfigureAwait(false);
+            using ActionFileSystem fileSystem = new();
+            if (direction == SftpDirection.Upload)
+            {
+                using FileStream input = fileSystem.OpenRead(localPath);
+                await _transferClient.TransferAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                fileSystem.CreateDirectory(Path.GetDirectoryName(localPath)!);
+                // Reject linked existing targets before invoking any transport, including plugins.
+                _ = fileSystem.FileExists(localPath);
+                await _transferClient.TransferAsync(request, cancellationToken).ConfigureAwait(false);
+            }
             string code = direction == SftpDirection.Upload ? NetworkActionResultCodes.Uploaded : NetworkActionResultCodes.Downloaded;
             return WorkflowActionResult.Succeeded(code, $"{direction} completed for '{remotePath}'.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
+        }
+        catch (UnsafeFilesystemPathException exception)
+        {
+            return FilesystemActionSupport.MapException(exception);
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException or TimeoutException)
         {

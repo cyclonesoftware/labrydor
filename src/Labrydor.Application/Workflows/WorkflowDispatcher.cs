@@ -91,6 +91,18 @@ public sealed class WorkflowDispatcher
                 continue;
             }
 
+            // The single enforcement point for the watch's event-kind selection. Native providers pre-filter,
+            // but reconciliation and polling rescans report every change they infer (creates, deletes,
+            // modifications, renames), so dispatch must not trust the source to have filtered.
+            if (!watch.EventKinds.Contains(logicalEvent.Kind))
+            {
+                await _logicalEventStore
+                    .MarkFilteredAsync(logicalEvent.Id, $"Event kind {logicalEvent.Kind} is not selected for this watch.", cancellationToken)
+                    .ConfigureAwait(false);
+                filtered++;
+                continue;
+            }
+
             WatchFilterCandidate candidate = WatchFilterCandidate.Create(
                 watch.RootPath,
                 logicalEvent.Path,

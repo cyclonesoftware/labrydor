@@ -31,6 +31,7 @@ public sealed class FilesystemEventQueueProcessor
 
         foreach (DurableFilesystemEvent claimedEvent in claimedEvents)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 await _eventHandler.HandleAsync(claimedEvent, cancellationToken).ConfigureAwait(false);

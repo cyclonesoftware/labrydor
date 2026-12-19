@@ -1,0 +1,30 @@
+@page "/console/diagnostics"
+@model Labrydor.LocalApi.Pages.Console.DiagnosticsModel
+@{
+    ViewData["Title"] = "Diagnostics";
+}
+
+<h1>Diagnostics</h1>
+<div class="grid">
+    <div class="card">
+        <h2>Runtime</h2>
+        <p>@Model.NodeName</p>
+        <p class="muted">Version @Model.Version</p>
+    </div>
+    <div class="card">
+        <h2>Health</h2>
+        <p>@Model.HealthStatus</p>
+        <p class="muted">Queue pressure @Model.QueuePressure</p>
+    </div>
+    <div class="card">
+        <h2>Events</h2>
+        <p>@Model.PendingEvents pending</p>
+        <p class="muted">@Model.FailedEvents failed</p>
+    </div>
+</div>
+
+<form method="post" style="margin-top:14px">
+    <button class="primary" type="submit">Download diagnostics</button>
+</form>
+
+<p class="muted">The export includes runtime, health, queue, and reconciliation metadata. Secret values are not included.</p>

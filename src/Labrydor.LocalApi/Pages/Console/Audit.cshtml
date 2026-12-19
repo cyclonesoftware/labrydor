@@ -1,0 +1,30 @@
+@page "/console/audit"
+@model Labrydor.LocalApi.Pages.Console.AuditModel
+@{
+    ViewData["Title"] = "Audit";
+}
+
+<h1>Audit</h1>
+<table>
+    <thead>
+        <tr>
+            <th>Recorded</th>
+            <th>Actor</th>
+            <th>Action</th>
+            <th>Target</th>
+            <th>Source</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var item in Model.Audit)
+        {
+            <tr>
+                <td>@item.RecordedAtUtc</td>
+                <td>@item.Actor</td>
+                <td>@item.Action</td>
+                <td>@item.Target</td>
+                <td>@item.Source</td>
+            </tr>
+        }
+    </tbody>
+</table>

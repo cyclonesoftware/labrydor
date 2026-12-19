@@ -16,4 +16,6 @@ public sealed record WorkflowActionContext(
     string WatchRootPath,
     WorkflowActionDefinition Action,
     LogicalFilesystemEvent TriggerEvent,
-    int Attempt);
+    int Attempt,
+    string AttemptToken = "",
+    bool IsCrashReplay = false);

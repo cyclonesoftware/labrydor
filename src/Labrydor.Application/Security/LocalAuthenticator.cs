@@ -31,6 +31,11 @@ public sealed class LocalAuthenticator : ILocalAuthenticator
 
         foreach (LocalCredential credential in credentials)
         {
+            if (credential.Kind != LocalCredentialKind.ApiToken)
+            {
+                continue;
+            }
+
             if (_tokenHasher.Verify(presentedToken, credential.Salt, credential.TokenHash))
             {
                 matched = new LocalPrincipal(credential.Name, credential.Role);

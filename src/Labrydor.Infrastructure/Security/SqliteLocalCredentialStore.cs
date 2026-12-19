@@ -29,9 +29,9 @@ public sealed class SqliteLocalCredentialStore : ILocalCredentialStore
         await using SqliteCommand command = connection.CreateCommand();
         command.CommandText =
             """
-            INSERT INTO local_credentials (name, role, token_hash, salt, created_at_utc)
-            VALUES ($name, $role, $tokenHash, $salt, $createdAtUtc)
-            ON CONFLICT(name) DO UPDATE SET
+            INSERT INTO local_credentials (name, role, token_hash, salt, created_at_utc, credential_kind)
+            VALUES ($name, $role, $tokenHash, $salt, $createdAtUtc, $credentialKind)
+            ON CONFLICT(name, credential_kind) DO UPDATE SET
                 role = excluded.role,
                 token_hash = excluded.token_hash,
                 salt = excluded.salt,
@@ -42,6 +42,7 @@ public sealed class SqliteLocalCredentialStore : ILocalCredentialStore
         command.Parameters.AddWithValue("$tokenHash", credential.TokenHash);
         command.Parameters.AddWithValue("$salt", credential.Salt);
         command.Parameters.AddWithValue("$createdAtUtc", SqliteLocalDatabase.FormatDateTime(credential.CreatedAtUtc));
+        command.Parameters.AddWithValue("$credentialKind", (int)credential.Kind);
 
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -70,8 +71,29 @@ public sealed class SqliteLocalCredentialStore : ILocalCredentialStore
 
         await using SqliteCommand command = connection.CreateCommand();
         command.CommandText =
-            "SELECT name, role, token_hash, salt, created_at_utc FROM local_credentials WHERE name = $name;";
+            "SELECT name, role, token_hash, salt, created_at_utc, credential_kind FROM local_credentials WHERE name = $name;";
         command.Parameters.AddWithValue("$name", name);
+
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? Map(reader) : null;
+    }
+
+    public async Task<LocalCredential?> GetAsync(string name, LocalCredentialKind kind, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText =
+            """
+            SELECT name, role, token_hash, salt, created_at_utc, credential_kind
+            FROM local_credentials
+            WHERE name = $name AND credential_kind = $credentialKind;
+            """;
+        command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$credentialKind", (int)kind);
 
         await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         return await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? Map(reader) : null;
@@ -84,7 +106,7 @@ public sealed class SqliteLocalCredentialStore : ILocalCredentialStore
 
         await using SqliteCommand command = connection.CreateCommand();
         command.CommandText =
-            "SELECT name, role, token_hash, salt, created_at_utc FROM local_credentials ORDER BY name;";
+            "SELECT name, role, token_hash, salt, created_at_utc, credential_kind FROM local_credentials ORDER BY name;";
 
         List<LocalCredential> credentials = new();
 
@@ -103,5 +125,6 @@ public sealed class SqliteLocalCredentialStore : ILocalCredentialStore
             (LocalRole)reader.GetInt32(1),
             reader.GetString(2),
             reader.GetString(3),
-            SqliteLocalDatabase.ParseDateTime(reader.GetString(4)));
+            SqliteLocalDatabase.ParseDateTime(reader.GetString(4)),
+            (LocalCredentialKind)reader.GetInt32(5));
 }

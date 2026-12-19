@@ -34,6 +34,14 @@ public sealed class WindowsReadDirectoryChangesReader : IReadDirectoryChangesRea
 
     public ValueTask DisposeAsync()
     {
+        // A synchronous ReadDirectoryChangesW call holds a reference on the handle, so closing it does not
+        // interrupt the call; it would block until the next change in the folder. Cancel it first. A false
+        // return (ERROR_NOT_FOUND) only means nothing was pending.
+        if (!_directoryHandle.IsClosed && !_directoryHandle.IsInvalid)
+        {
+            _ = ReadDirectoryChangesNativeMethods.CancelIoEx(_directoryHandle, IntPtr.Zero);
+        }
+
         _directoryHandle.Dispose();
         return ValueTask.CompletedTask;
     }

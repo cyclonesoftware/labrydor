@@ -15,7 +15,8 @@ public sealed record SnmpTrapRequest(
     string? Error,
     string? Status,
     string? CorrelationId,
-    SnmpTrapDestination? Destination = null)
+    SnmpTrapDestination? Destination = null,
+    string? IdempotencyToken = null)
 {
     public IReadOnlyList<SnmpVarBind> CreateVarBinds()
     {
@@ -28,7 +29,8 @@ public sealed record SnmpTrapRequest(
             StringBind(LabrydorMib.Trap.Path, Path),
             StringBind(LabrydorMib.Trap.Error, Error),
             StringBind(LabrydorMib.Trap.Status, Status),
-            StringBind(LabrydorMib.Trap.CorrelationId, CorrelationId)
+            StringBind(LabrydorMib.Trap.CorrelationId, CorrelationId),
+            StringBind(LabrydorMib.Trap.IdempotencyToken, IdempotencyToken)
         };
     }
 

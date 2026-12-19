@@ -70,6 +70,7 @@ public static class LabrydorMib
         public const string Error = TrapObjects + ".6";
         public const string Status = TrapObjects + ".7";
         public const string CorrelationId = TrapObjects + ".8";
+        public const string IdempotencyToken = TrapObjects + ".9";
     }
 
     public static int ToStatusInteger(Domain.Nodes.OperationalStatus status) => (int)status;
