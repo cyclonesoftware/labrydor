@@ -8,6 +8,7 @@ This changelog follows the spirit of Keep a Changelog, but each dated section is
 
 ### Added
 
+- Added the PolyForm Shield License 1.0.0 (`LICENSE.md`), the required copyright notice (`NOTICE`), and a License section in the README. Core is source-available: free to use, modify and share, but not to provide a competing product.
 - Added a NuGet dependency advisory gate: restore audits direct and transitive packages and, with warnings as errors, fails on moderate or higher advisories (unreachable advisory data stays a warning for offline builds).
 - Added a GitHub Actions CI workflow (Windows: restore with audit, Release build, tests, explicit transitive vulnerability report, weekly scheduled re-check) and Dependabot updates for NuGet packages and Actions.
 - Added the `Labrydor.Soak` sustained-load harness, which drives the real Agent with steady and burst file streams and optional hard kills, samples resource use, and verifies exactly-once delivery, terminal workflow states and memory trend. Added the soak-testing operator guide.

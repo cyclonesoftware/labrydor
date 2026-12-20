@@ -78,3 +78,10 @@ Read [limitations](docs/operations/limitations.md) before production use: secret
 machine-scoped, SNMP is off by default, external exactly-once behavior depends on receivers honoring
 idempotency tokens, process replay is deliberately suppressed after effect start, and retained history
 expires under the configured policy.
+
+## License
+
+Labrydor is source-available under the [PolyForm Shield License 1.0.0](LICENSE.md). You may use,
+modify, and share it freely, including inside your business, but you may not use it to provide a
+product that competes with Labrydor or with any product the licensor provides using it. The license
+has no time-based conversion. Keep the [NOTICE](NOTICE) file with any copy you distribute.
