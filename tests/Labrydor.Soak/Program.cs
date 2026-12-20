@@ -389,7 +389,7 @@ static string DefaultAgentPath()
 
     return directory is null
         ? "Labrydor.Agent.dll"
-        : Path.Combine(directory.FullName, "src", "Labrydor.Agent", "bin", "Release", "net9.0", "Labrydor.Agent.dll");
+        : Path.Combine(directory.FullName, "src", "Labrydor.Agent", "bin", "Release", "net10.0", "Labrydor.Agent.dll");
 }
 
 internal sealed record Sample(

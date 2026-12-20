@@ -4,6 +4,13 @@ All notable changes to Labrydor core are documented in this file.
 
 This changelog follows the spirit of Keep a Changelog, but each dated section is treated as a release instead of using an Unreleased section.
 
+## 2026-12-20
+
+### Changed
+
+- Retargeted all projects from `net9.0` to `net10.0` (.NET 10 LTS, supported to November 2028; .NET 9 support ended 2026-11-10) and updated Microsoft packages to 10.0.16. Added `global.json` requiring a .NET 10 SDK, moved CI to .NET 10, and updated build paths and runtime prerequisites in the docs and soak harness.
+- Changed the copyright holder in `NOTICE` to MP Technology Group LLC D/B/A Cyclone Software Solutions.
+
 ## 2026-12-19
 
 ### Added

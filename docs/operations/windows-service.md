@@ -21,7 +21,7 @@ any external controller.
 
 - Windows 10/11 or Windows Server 2019+.
 - The .NET runtime matching the build (self-contained publishes bundle it; framework-dependent
-  publishes require the .NET 9 runtime).
+  publishes require the .NET 10 runtime).
 - Administrator rights to install the service.
 
 ## Installing

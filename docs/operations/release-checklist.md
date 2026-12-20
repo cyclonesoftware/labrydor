@@ -67,7 +67,7 @@ The historical `dotnet test` hang was consistent with the SNMP listener binding 
 If a hang still reproduces, capture: whether SNMP was enabled, the listen port, whether the
 process is elevated, and whether two hosts share one `Storage:DatabasePath`.
 
-A second concrete failure is file locking: a leftover `dotnet run` Agent (`bin\Debug\net9.0\Labrydor.Agent.exe`)
+A second concrete failure is file locking: a leftover `dotnet run` Agent (`bin\Debug\net10.0\Labrydor.Agent.exe`)
 holds `Labrydor.LocalApi.dll` and `Labrydor.Agent.dll`, so `dotnet build` / `dotnet test` retry copy
 for ~10 seconds then fail with MSB3027. Stop the debug process (or the `LabrydorAgent` service)
 before rebuilding. This is not a test-suite hang; it is an output-file lock.

@@ -5,7 +5,7 @@ test, so `dotnet test` builds it but never runs it.
 
 ## What it does
 
-1. Starts the real Agent host (`src/Labrydor.Agent/bin/Release/net9.0/Labrydor.Agent.dll` by default)
+1. Starts the real Agent host (`src/Labrydor.Agent/bin/Release/net10.0/Labrydor.Agent.dll` by default)
    as a child process. Each run gets a new SQLite database, a random bootstrap admin token and a free
    loopback port.
 2. Uses the Local API to stage and activate one watch on `<work-root>\incoming`. The watch's workflow
@@ -30,7 +30,7 @@ From the core repository root:
 
 ```powershell
 dotnet build Labrydor.sln -c Release
-dotnet tests/Labrydor.Soak/bin/Release/net9.0/Labrydor.Soak.dll --duration-minutes=60 --files-per-second=2
+dotnet tests/Labrydor.Soak/bin/Release/net10.0/Labrydor.Soak.dll --duration-minutes=60 --files-per-second=2
 ```
 
 | Option | Default | Meaning |
