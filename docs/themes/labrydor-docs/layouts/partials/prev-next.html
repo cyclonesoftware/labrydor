@@ -1,0 +1,37 @@
+{{ if and (not .IsHome) .CurrentSection }}
+  {{ $pages := .CurrentSection.Pages.ByWeight }}
+  {{ $prev := false }}
+  {{ $next := false }}
+  {{ $found := false }}
+  {{ range $i, $p := $pages }}
+    {{ if $found }}
+      {{ if not $next }}
+        {{ $next = $p }}
+      {{ end }}
+    {{ else if eq $p.RelPermalink $.RelPermalink }}
+      {{ $found = true }}
+    {{ else }}
+      {{ $prev = $p }}
+    {{ end }}
+  {{ end }}
+  {{ if or $prev $next }}
+    <nav class="docs-prev-next" aria-label="Page navigation">
+      <div>
+        {{ with $prev }}
+          <a href="{{ .RelPermalink }}">
+            <span>Previous</span>
+            <strong>&larr; {{ .Title }}</strong>
+          </a>
+        {{ end }}
+      </div>
+      <div>
+        {{ with $next }}
+          <a class="next" href="{{ .RelPermalink }}">
+            <span>Next</span>
+            <strong>{{ .Title }} &rarr;</strong>
+          </a>
+        {{ end }}
+      </div>
+    </nav>
+  {{ end }}
+{{ end }}

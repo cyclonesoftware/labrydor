@@ -94,7 +94,7 @@ public sealed class WorkflowDispatcher
             // The single enforcement point for the watch's event-kind selection. Native providers pre-filter,
             // but reconciliation and polling rescans report every change they infer (creates, deletes,
             // modifications, renames), so dispatch must not trust the source to have filtered.
-            if (!watch.EventKinds.Contains(logicalEvent.Kind))
+            if (!watch.EventKinds.MatchesWatchSelection(logicalEvent.Kind))
             {
                 await _logicalEventStore
                     .MarkFilteredAsync(logicalEvent.Id, $"Event kind {logicalEvent.Kind} is not selected for this watch.", cancellationToken)
@@ -147,7 +147,7 @@ public sealed class WorkflowDispatcher
                 continue;
             }
 
-            WorkflowExecutionId executionId = await CreateExecutionAsync(workflow, watch.Id, logicalEvent, cancellationToken).ConfigureAwait(false);
+            WorkflowExecutionId executionId = await CreateExecutionAsync(workflow, watch, logicalEvent, cancellationToken).ConfigureAwait(false);
             await _logicalEventStore.MarkDispatchedAsync(logicalEvent.Id, cancellationToken).ConfigureAwait(false);
             dispatched++;
             _logger.LogInformation(
@@ -164,7 +164,7 @@ public sealed class WorkflowDispatcher
 
     private async Task<WorkflowExecutionId> CreateExecutionAsync(
         WorkflowDefinition workflow,
-        WatchId watchId,
+        WatchDefinition watch,
         LogicalFilesystemEvent logicalEvent,
         CancellationToken cancellationToken)
     {
@@ -174,7 +174,7 @@ public sealed class WorkflowDispatcher
         WorkflowExecutionState execution = new(
             executionId,
             workflow.Id,
-            watchId,
+            watch.Id,
             logicalEvent.Id,
             ExecutionStatus.Pending,
             now,
@@ -183,13 +183,12 @@ public sealed class WorkflowDispatcher
             CompletedAtUtc: null,
             RetryCount: 0,
             NextRetryAtUtc: null,
-            LastError: null);
+            LastError: null,
+            DefinitionSnapshot: new WorkflowExecutionDefinitionSnapshot(workflow, watch.RootPath));
 
-        await _workflowExecutionStore.UpsertWorkflowExecutionAsync(execution, cancellationToken).ConfigureAwait(false);
-
-        foreach (WorkflowActionDefinition action in workflow.Actions.OrderBy(action => action.Order))
-        {
-            ActionExecutionState actionExecution = new(
+        List<ActionExecutionState> actionExecutions = workflow.Actions
+            .OrderBy(action => action.Order)
+            .Select(action => new ActionExecutionState(
                 ActionExecutionId.New(),
                 executionId,
                 action.Id,
@@ -201,10 +200,12 @@ public sealed class WorkflowDispatcher
                 Attempt: 0,
                 NextRetryAtUtc: null,
                 ResultCode: null,
-                Error: null);
+                Error: null))
+            .ToList();
 
-            await _workflowExecutionStore.UpsertActionExecutionAsync(actionExecution, cancellationToken).ConfigureAwait(false);
-        }
+        await _workflowExecutionStore
+            .CreateWorkflowExecutionAsync(execution, actionExecutions, cancellationToken)
+            .ConfigureAwait(false);
 
         return executionId;
     }

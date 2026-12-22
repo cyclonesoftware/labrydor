@@ -62,8 +62,7 @@ internal sealed class AgentProcess : IDisposable
         foreach (string argument in new[]
         {
             "--Storage:DatabasePath=" + _databasePath,
-            $"--Urls=http://127.0.0.1:{Port}",
-            "--Snmp:Enabled=false"
+            $"--Urls=http://127.0.0.1:{Port}"
         }.Concat(_extraArguments))
         {
             info.ArgumentList.Add(argument);

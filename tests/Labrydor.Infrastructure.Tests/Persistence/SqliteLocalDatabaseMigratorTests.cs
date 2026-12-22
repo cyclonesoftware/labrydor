@@ -115,6 +115,18 @@ public sealed class SqliteLocalDatabaseMigratorTests : IDisposable
         int retentionStateTable = await ReadSingleIntAsync(
             connection,
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'retention_state';");
+        int schemaTwelve = await ReadSingleIntAsync(
+            connection,
+            "SELECT version FROM schema_migrations WHERE version = 12;");
+        int definitionSnapshotColumn = await ReadSingleIntAsync(
+            connection,
+            "SELECT COUNT(*) FROM pragma_table_info('workflow_executions') WHERE name = 'definition_snapshot_json';");
+        int schemaThirteen = await ReadSingleIntAsync(
+            connection,
+            "SELECT version FROM schema_migrations WHERE version = 13;");
+        int networkSettingsTable = await ReadSingleIntAsync(
+            connection,
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'local_network_settings';");
 
         Assert.Equal(8, version);
         Assert.Equal(1, tableCount);
@@ -122,7 +134,11 @@ public sealed class SqliteLocalDatabaseMigratorTests : IDisposable
         Assert.Equal(11, schemaEleven);
         Assert.Equal(1, attemptTokenColumn);
         Assert.Equal(1, retentionStateTable);
-        Assert.Equal(11, SqliteLocalDatabaseMigrator.LatestSchemaVersion);
+        Assert.Equal(12, schemaTwelve);
+        Assert.Equal(1, definitionSnapshotColumn);
+        Assert.Equal(13, schemaThirteen);
+        Assert.Equal(1, networkSettingsTable);
+        Assert.Equal(13, SqliteLocalDatabaseMigrator.LatestSchemaVersion);
     }
 
     [Fact]

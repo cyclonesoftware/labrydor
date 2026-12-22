@@ -1,0 +1,17 @@
+{{ define "main" }}
+  <h1>{{ .Title }}</h1>
+  {{ with .Description }}
+    <p class="docs-lead">{{ . }}</p>
+  {{ end }}
+  {{ .Content }}
+  {{ if .Pages }}
+    <div class="docs-card-grid">
+      {{ range .Pages.ByWeight }}
+        <a class="docs-card" href="{{ .RelPermalink }}">
+          <strong>{{ .Title }}</strong>
+          <p>{{ .Description | default (.Summary | plainify | truncate 140) }}</p>
+        </a>
+      {{ end }}
+    </div>
+  {{ end }}
+{{ end }}

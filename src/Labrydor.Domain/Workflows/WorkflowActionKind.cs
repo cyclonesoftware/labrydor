@@ -15,6 +15,5 @@ public enum WorkflowActionKind
     HttpRequest = 11,
     SftpTransfer = 12,
     SendEmail = 13,
-    WriteStructuredLog = 14,
-    SendSnmpTrap = 15
+    WriteStructuredLog = 14
 }

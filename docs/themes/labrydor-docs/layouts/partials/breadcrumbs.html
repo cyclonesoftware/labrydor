@@ -1,0 +1,13 @@
+{{ if not .IsHome }}
+<nav class="docs-breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ "/" | relURL }}">Docs</a>
+  {{ range .Ancestors.Reverse }}
+    {{ if not .IsHome }}
+      <span>/</span>
+      <a href="{{ .RelPermalink }}">{{ .Title }}</a>
+    {{ end }}
+  {{ end }}
+  <span>/</span>
+  <span>{{ .Title }}</span>
+</nav>
+{{ end }}

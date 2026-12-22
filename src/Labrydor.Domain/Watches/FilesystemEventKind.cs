@@ -9,5 +9,6 @@ public enum FilesystemEventKind
     DirectoryCreated = 5,
     DirectoryModified = 6,
     DirectoryDeleted = 7,
-    DirectoryRenamed = 8
+    DirectoryRenamed = 8,
+    FileDone = 9
 }

@@ -25,7 +25,7 @@ Core V1 should prioritize:
 - Durable local queues and SQLite persistence.
 - Workflow execution and retry handling.
 - Core filesystem actions.
-- Process, PowerShell, HTTP, SFTP, email, logging, ZIP, and SNMP actions.
+- Process, PowerShell, HTTP, SFTP, email, logging, and ZIP actions.
 - Local event, action, health, and audit history.
 - Public extension contracts.
 
@@ -109,7 +109,13 @@ Do not silently swallow exceptions. Handle, translate, retry, record, or propaga
 
 ## Documentation
 
-Public docs belong in `docs/` and must be safe for GitHub.
+Public docs live as a Hugo site under `docs/` (`docs/hugo.toml`, `docs/content/`, `docs/static/`, `docs/themes/labrydor-docs/`) and must be safe for GitHub.
+
+Whenever you add, modify, or remove features, Local Console UI screens/controls, configuration files/keys, environment variables, CLI flags, workflow actions, or operational behavior:
+
+- Automatically update the corresponding Hugo documentation pages under `docs/content/` (including `console/`, `configuration/`, `getting-started/`, and `operations/`).
+- If any Local Console UI screen, layout, or visible control changed (or a new screen was added), start `Labrydor.Agent` locally with realistic example data, open the Local Console in the browser, capture fresh 1280×800 screenshots, and update the matching PNGs in `docs/static/images/screenshots/`.
+- Verify the Hugo site builds cleanly without errors (`cd docs && hugo --minify`) after documentation updates.
 
 Significant architecture decisions should be captured as ADRs under `docs/decisions/` when public-safe.
 

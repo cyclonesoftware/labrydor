@@ -1,0 +1,4 @@
+name = "labrydor-docs"
+license = "AGPL-3.0"
+description = "Documentation theme matching the Labrydor Local Console UI."
+min_version = "0.120.0"

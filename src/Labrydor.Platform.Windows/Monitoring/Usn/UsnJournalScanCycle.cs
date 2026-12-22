@@ -1,6 +1,7 @@
 using Labrydor.Application.Monitoring;
 using Labrydor.Application.Persistence;
 using Labrydor.Application.Time;
+using Labrydor.Domain.Watches;
 
 namespace Labrydor.Platform.Windows.Monitoring.Usn;
 
@@ -97,7 +98,7 @@ internal sealed class UsnJournalScanCycle
                 RawFilesystemChange? change = UsnJournalChangeTranslator.Translate(
                     _target.WatchId,
                     record,
-                    _target.EventKinds);
+                    _target.EventKinds.ExpandForMonitoring());
 
                 if (change is null)
                 {

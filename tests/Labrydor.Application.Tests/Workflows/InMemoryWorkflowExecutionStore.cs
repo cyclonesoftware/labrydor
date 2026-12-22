@@ -12,6 +12,23 @@ internal sealed class InMemoryWorkflowExecutionStore : IWorkflowExecutionStore
 
     public bool ThrowOnNextSucceededActionUpsert { get; set; }
 
+    public Task CreateWorkflowExecutionAsync(
+        WorkflowExecutionState execution,
+        IReadOnlyList<ActionExecutionState> actions,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(execution);
+        ArgumentNullException.ThrowIfNull(actions);
+
+        Workflows[execution.Id] = execution;
+        foreach (ActionExecutionState action in actions)
+        {
+            Actions[action.Id] = action;
+        }
+
+        return Task.CompletedTask;
+    }
+
     public Task UpsertWorkflowExecutionAsync(WorkflowExecutionState execution, CancellationToken cancellationToken)
     {
         Workflows[execution.Id] = execution;

@@ -1,0 +1,11 @@
+<header class="docs-topbar">
+  <div class="docs-topbar-left">
+    <button type="button" class="docs-menu-toggle" id="docsMenuToggle" aria-label="Toggle navigation">Menu</button>
+    <span class="docs-badge docs-badge-accent">{{ .Site.Params.editionLabel | default "Core" }}</span>
+    <span class="docs-badge">Single Agent</span>
+  </div>
+  <div class="docs-search">
+    <input type="search" id="docsSearchInput" placeholder="Search documentation..." aria-label="Search documentation" autocomplete="off" />
+    <div class="docs-search-results" id="docsSearchResults"></div>
+  </div>
+</header>

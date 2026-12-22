@@ -12,7 +12,6 @@ using Labrydor.Application.Reconciliation;
 using Labrydor.Application.Retention;
 using Labrydor.Application.Runtime;
 using Labrydor.Application.Security;
-using Labrydor.Application.Snmp;
 using Labrydor.Application.Time;
 using Labrydor.Application.Watches.Filtering;
 using Labrydor.Application.Workflows;
@@ -27,7 +26,6 @@ using Labrydor.Infrastructure.Persistence;
 using Labrydor.Infrastructure.Reconciliation;
 using Labrydor.Infrastructure.Retention;
 using Labrydor.Infrastructure.Security;
-using Labrydor.Infrastructure.Snmp;
 using Labrydor.Infrastructure.Time;
 using Labrydor.Infrastructure.Workflows;
 using Labrydor.Infrastructure.Workflows.Actions;
@@ -74,7 +72,8 @@ builder.Services.AddSingleton(new FileReadinessOptions
 {
     InitialDelay = TimeSpan.FromMilliseconds(ReadNonNegative(builder.Configuration, "FileReadiness:InitialDelayMilliseconds", 1000)),
     StableSizeInterval = TimeSpan.FromMilliseconds(ReadNonNegative(builder.Configuration, "FileReadiness:StableSizeIntervalMilliseconds", 1000)),
-    QuietPeriod = TimeSpan.FromMilliseconds(ReadNonNegative(builder.Configuration, "FileReadiness:QuietPeriodMilliseconds", 1000))
+    QuietPeriod = TimeSpan.FromMilliseconds(ReadNonNegative(builder.Configuration, "FileReadiness:QuietPeriodMilliseconds", 1000)),
+    RequireExclusiveAccess = builder.Configuration.GetValue<bool>("FileReadiness:RequireExclusiveAccess")
 });
 builder.Services.AddSingleton<ILogicalFilesystemEventStore>(_ =>
     new SqliteLogicalFilesystemEventStore(ResolveDatabasePath()));
@@ -122,18 +121,19 @@ builder.Services.AddSingleton<ISecretStore>(_ =>
 // never auto-follows redirects, and resolves credentials from secret references; email and SFTP resolve
 // credentials from secrets and never log them.
 builder.Services.AddSingleton<IHostAddressResolver, DnsHostAddressResolver>();
-builder.Services.AddSingleton<HttpMessageHandler>(_ => new SocketsHttpHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 builder.Services.AddSingleton<IStructuredLogSink, LoggerStructuredLogSink>();
 builder.Services.AddSingleton<ISftpTransferClient, SshNetSftpTransferClient>();
-builder.Services.AddSingleton<IWorkflowActionExecutor, HttpRequestActionExecutor>();
+builder.Services.AddSingleton<IWorkflowActionExecutor>(serviceProvider =>
+    new HttpRequestActionExecutor(
+        serviceProvider.GetRequiredService<ISecretStore>(),
+        serviceProvider.GetRequiredService<IHostAddressResolver>()));
 builder.Services.AddSingleton<IWorkflowActionExecutor, SendEmailActionExecutor>();
 builder.Services.AddSingleton<IWorkflowActionExecutor, WriteStructuredLogActionExecutor>();
 builder.Services.AddSingleton<IWorkflowActionExecutor>(serviceProvider =>
     new SftpTransferActionExecutor(
         serviceProvider.GetRequiredService<ISecretStore>(),
         serviceProvider.GetService<ISftpTransferClient>()));
-builder.Services.AddSingleton<IWorkflowActionExecutor, SendSnmpTrapActionExecutor>();
 
 builder.Services.AddSingleton<WorkflowActionExecutorRegistry>();
 builder.Services.AddSingleton<IWorkflowExecutionStore>(_ =>
@@ -179,7 +179,14 @@ builder.Services.AddSingleton<IUsnJournalReader, WindowsUsnJournalReader>();
 builder.Services.AddSingleton<IFilesystemMonitor, UsnJournalFilesystemMonitor>();
 builder.Services.AddSingleton(new ReadDirectoryChangesMonitorOptions());
 builder.Services.AddSingleton<IReadDirectoryChangesReaderFactory, WindowsReadDirectoryChangesReaderFactory>();
-builder.Services.AddSingleton<IFilesystemMonitor, ReadDirectoryChangesFilesystemMonitor>();
+builder.Services.AddSingleton<IFilesystemMonitor>(serviceProvider =>
+    new ReadDirectoryChangesFilesystemMonitor(
+        serviceProvider.GetRequiredService<IReadDirectoryChangesReaderFactory>(),
+        serviceProvider.GetRequiredService<ReadDirectoryChangesMonitorOptions>(),
+        serviceProvider.GetRequiredService<IClock>(),
+        new SqlitePollingSnapshotStore(
+            ResolveDatabasePath(),
+            ReadDirectoryChangesFilesystemMonitor.SnapshotProviderName)));
 builder.Services.AddSingleton(new PollingMonitorOptions
 {
     Interval = TimeSpan.FromMilliseconds(ReadPositive(builder.Configuration, "Polling:IntervalMilliseconds", 5000))
@@ -192,6 +199,8 @@ builder.Services.AddSingleton<IFilesystemEventStore>(serviceProvider =>
     return new SqliteFilesystemEventStore(ResolveDatabasePath(), clock);
 });
 builder.Services.AddSingleton<IWatchControlStore>(_ => new SqliteWatchControlStore(ResolveDatabasePath()));
+builder.Services.AddSingleton<ILocalNetworkSettingsStore>(_ => new SqliteLocalNetworkSettingsStore(ResolveDatabasePath()));
+builder.Services.AddSingleton<LocalNetworkSettingsService>();
 builder.Services.AddSingleton<ILocalCredentialStore>(_ => new SqliteLocalCredentialStore(ResolveDatabasePath()));
 builder.Services.AddSingleton<ILocalTokenHasher, Pbkdf2TokenHasher>();
 builder.Services.AddSingleton<ILocalAuthenticator, LocalAuthenticator>();
@@ -231,21 +240,20 @@ builder.Services.AddSingleton<IHealthContributor, WatchSessionHealthContributor>
 builder.Services.AddSingleton<IHealthContributor, WorkflowHealthContributor>();
 builder.Services.AddSingleton<IHealthSnapshotProvider, HealthSnapshotProvider>();
 
-SnmpOptions snmpOptions = BindSnmpOptions(builder.Configuration);
-builder.Services.AddSingleton(snmpOptions);
-builder.Services.AddSingleton<ISnmpMetricSource, HealthSnmpMetricSource>();
-builder.Services.AddSingleton<ISnmpTrapSender, SharpSnmpTrapSender>();
-builder.Services.AddSingleton<SharpSnmpAgent>();
-builder.Services.AddSingleton<ISnmpAgent>(serviceProvider =>
-    snmpOptions.Enabled
-        ? serviceProvider.GetRequiredService<SharpSnmpAgent>()
-        : new NoOpSnmpAgent());
-builder.Services.AddSingleton<HealthTrapPublisher>();
 builder.Services.AddSingleton<IWatchSessionManager, WatchSessionManager>();
 builder.Services.AddHostedService<WatchSessionHostedService>();
-builder.Services.AddHostedService<SnmpAgentHostedService>();
 builder.Services.AddHostedService<RetentionHostedService>();
 builder.Services.AddHostedService<Worker>();
+
+LocalNetworkBindingSettings startupNetworkSettings = SqliteLocalNetworkSettingsStore.TryReadOrDefault(ResolveDatabasePath());
+if (startupNetworkSettings.BindWebUiAllInterfaces || startupNetworkSettings.BindApiAllInterfaces)
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{startupNetworkSettings.ListenPort}");
+}
+else if (startupNetworkSettings.ListenPort != 5075)
+{
+    builder.WebHost.UseUrls($"http://127.0.0.1:{startupNetworkSettings.ListenPort}");
+}
 
 var app = builder.Build();
 // Own the database before migration, bootstrap, recovery, or monitor startup. The offline recovery
@@ -277,6 +285,7 @@ if (resetAdminPassword)
 }
 
 await LocalApiEndpoints.InitializeLocalApiAsync(app, ResolveDatabasePath());
+app.UseLabrydorNetworkBindingGuard();
 app.MapLabrydorLocalApi();
 app.MapLabrydorLocalConsole();
 app.Run();
@@ -311,30 +320,6 @@ static int ReadNonNegative(IConfiguration configuration, string key, int default
     }
 
     return value;
-}
-
-static SnmpVersionKind ParseSnmpVersion(string? value)
-    => string.Equals(value, "v3", StringComparison.OrdinalIgnoreCase)
-        ? SnmpVersionKind.V3
-        : SnmpVersionKind.V2c;
-
-static SnmpOptions BindSnmpOptions(IConfiguration configuration)
-{
-    return new SnmpOptions
-    {
-        Enabled = string.Equals(configuration["Snmp:Enabled"], "true", StringComparison.OrdinalIgnoreCase),
-        ListenPort = ReadPositive(configuration, "Snmp:ListenPort", 161),
-        AllowPrivilegedPort = string.Equals(configuration["Snmp:AllowPrivilegedPort"], "true", StringComparison.OrdinalIgnoreCase),
-        Version = ParseSnmpVersion(configuration["Snmp:Version"]),
-        CommunitySecret = configuration["Snmp:CommunitySecret"],
-        TrapHost = configuration["Snmp:TrapHost"],
-        TrapPort = ReadPositive(configuration, "Snmp:TrapPort", 162),
-        V3User = configuration["Snmp:V3User"],
-        V3AuthSecret = configuration["Snmp:V3AuthSecret"],
-        V3PrivSecret = configuration["Snmp:V3PrivSecret"],
-        V3AuthProtocol = configuration["Snmp:V3AuthProtocol"] ?? "SHA256",
-        V3PrivProtocol = configuration["Snmp:V3PrivProtocol"] ?? "AES"
-    };
 }
 
 /// <summary>Exposes the Agent host to the smoke-test project.</summary>

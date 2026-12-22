@@ -1,7 +1,6 @@
 using Labrydor.Application.Configuration;
 using Labrydor.Application.Events;
 using Labrydor.Application.Observability;
-using Labrydor.Application.Snmp;
 using Labrydor.Application.Time;
 using Labrydor.Application.Workflows.Actions;
 using Labrydor.Domain.Configuration;
@@ -27,7 +26,6 @@ public sealed class WorkflowExecutionRunner
     private readonly IClock _clock;
     private readonly WorkflowSchedulerOptions _options;
     private readonly ILogger<WorkflowExecutionRunner> _logger;
-    private readonly ISnmpTrapSender _trapSender;
 
     public WorkflowExecutionRunner(
         IWorkflowExecutionStore executionStore,
@@ -37,8 +35,7 @@ public sealed class WorkflowExecutionRunner
         KeyedConcurrencyLimiter actionLimiter,
         IClock clock,
         WorkflowSchedulerOptions options,
-        ILogger<WorkflowExecutionRunner>? logger = null,
-        ISnmpTrapSender? trapSender = null)
+        ILogger<WorkflowExecutionRunner>? logger = null)
     {
         _executionStore = executionStore ?? throw new ArgumentNullException(nameof(executionStore));
         _logicalEventStore = logicalEventStore ?? throw new ArgumentNullException(nameof(logicalEventStore));
@@ -48,7 +45,6 @@ public sealed class WorkflowExecutionRunner
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? NullLogger<WorkflowExecutionRunner>.Instance;
-        _trapSender = trapSender ?? new NoOpSnmpTrapSender();
     }
 
     public async Task<WorkflowRunResult> RunDueAsync(CancellationToken cancellationToken)
@@ -102,22 +98,35 @@ public sealed class WorkflowExecutionRunner
         EffectiveConfiguration configuration,
         CancellationToken cancellationToken)
     {
-        WorkflowDefinition? workflow = configuration.Workflows
-            .FirstOrDefault(candidate => candidate.Id == execution.WorkflowId);
+        WorkflowDefinition? workflow;
+        string? watchRootPath;
 
-        if (workflow is null)
+        if (execution.DefinitionSnapshot is { } snapshot)
         {
-            await FailExecutionAsync(execution, "Workflow is not in the active configuration.", cancellationToken).ConfigureAwait(false);
-            return RunStepOutcome.Failed;
+            workflow = snapshot.Workflow;
+            watchRootPath = snapshot.WatchRootPath;
         }
-
-        WatchDefinition? watch = configuration.Watches
-            .FirstOrDefault(candidate => candidate.Id == execution.WatchId);
-
-        if (watch is null)
+        else
         {
-            await FailExecutionAsync(execution, "Watch is not in the active configuration.", cancellationToken).ConfigureAwait(false);
-            return RunStepOutcome.Failed;
+            workflow = configuration.Workflows
+                .FirstOrDefault(candidate => candidate.Id == execution.WorkflowId);
+
+            if (workflow is null)
+            {
+                await FailExecutionAsync(execution, "Workflow is not in the active configuration.", cancellationToken).ConfigureAwait(false);
+                return RunStepOutcome.Failed;
+            }
+
+            WatchDefinition? watch = configuration.Watches
+                .FirstOrDefault(candidate => candidate.Id == execution.WatchId);
+
+            if (watch is null)
+            {
+                await FailExecutionAsync(execution, "Watch is not in the active configuration.", cancellationToken).ConfigureAwait(false);
+                return RunStepOutcome.Failed;
+            }
+
+            watchRootPath = watch.RootPath;
         }
 
         LogicalFilesystemEvent? trigger = await _logicalEventStore
@@ -169,8 +178,8 @@ public sealed class WorkflowExecutionRunner
             WorkflowActionContext context = new(
                 execution.Id,
                 workflow.Id,
-                watch.Id,
-                watch.RootPath,
+                execution.WatchId,
+                watchRootPath,
                 actionDefinition,
                 trigger,
                 attempt,
@@ -244,7 +253,6 @@ public sealed class WorkflowExecutionRunner
                 result.Message);
             await UpsertActionAsync(state, ExecutionStatus.Failed, attempt, now, null, result, attemptToken, effectStartedAtUtc, cancellationToken).ConfigureAwait(false);
             await UpsertExecutionAsync(execution, ExecutionStatus.Failed, execution.RetryCount, nextRetryAtUtc: null, completedAtUtc: now, failure, cancellationToken).ConfigureAwait(false);
-            await TrySendFailureTrapsAsync(context, failure, cancellationToken).ConfigureAwait(false);
             return RunStepOutcome.Failed;
         }
 
@@ -407,40 +415,6 @@ public sealed class WorkflowExecutionRunner
         => kind is WorkflowActionKind.ExecuteProcess
             or WorkflowActionKind.ExecutePowerShell
             or WorkflowActionKind.ExecuteCommand;
-
-    private async Task TrySendFailureTrapsAsync(
-        WorkflowActionContext context,
-        string error,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            string nodeName = Environment.MachineName;
-            await _trapSender
-                .SendAsync(LabrydorTrapFactory.ActionFailed(nodeName, context, error), cancellationToken)
-                .ConfigureAwait(false);
-            await _trapSender
-                .SendAsync(
-                    LabrydorTrapFactory.WorkflowFailed(
-                        nodeName,
-                        context.WatchId.ToString(),
-                        context.WorkflowId.ToString(),
-                        context.Action.Id.ToString(),
-                        context.TriggerEvent.Path,
-                        error,
-                        context.TriggerEvent.CorrelationId),
-                    cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            _logger.LogWarning(
-                exception,
-                "Failed to send SNMP failure trap for workflow execution {WorkflowExecutionId} action {ActionId}",
-                context.ExecutionId,
-                context.Action.Id);
-        }
-    }
 
     private static string DescribeFailure(WorkflowActionDefinition action, WorkflowActionResult result)
         => $"Action '{action.Name}' ({action.Kind}) {result.ResultCode}: {result.Message}";

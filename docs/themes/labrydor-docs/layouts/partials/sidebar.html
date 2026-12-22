@@ -1,0 +1,35 @@
+<aside class="docs-sidebar" id="docsSidebar">
+  <a class="docs-brand" href="{{ "/" | relURL }}">
+    {{ with .Site.Params.logo }}
+      <img src="{{ . | relURL }}" alt="{{ $.Site.Params.productName }}" />
+    {{ end }}
+    <div class="docs-brand-text">
+      <strong>{{ .Site.Params.productName | default "Labrydor" }}</strong>
+      <span>Documentation</span>
+    </div>
+  </a>
+
+  <div class="docs-nav-section">
+    <ul class="docs-nav-list">
+      <li>
+        <a href="{{ "/" | relURL }}" class="{{ if .IsHome }}active{{ end }}">Overview</a>
+      </li>
+    </ul>
+  </div>
+
+  {{ $current := . }}
+  {{ range .Site.Sections.ByWeight }}
+    <div class="docs-nav-section">
+      <a class="docs-nav-heading" href="{{ .RelPermalink }}">{{ .Title }}</a>
+      <ul class="docs-nav-list">
+        {{ range .Pages.ByWeight }}
+          <li>
+            <a href="{{ .RelPermalink }}" class="{{ if eq $current.RelPermalink .RelPermalink }}active{{ end }}">
+              {{ .Title }}
+            </a>
+          </li>
+        {{ end }}
+      </ul>
+    </div>
+  {{ end }}
+</aside>

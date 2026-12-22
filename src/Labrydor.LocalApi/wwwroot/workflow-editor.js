@@ -144,7 +144,7 @@
         return true;
     }
     all('[data-field]').forEach(input => input.addEventListener('input', () => { draft[input.dataset.field] = input.dataset.field === 'watchId' ? (input.value || null) : input.value; changed(); triggerDetails(); }));
-    const events = ['FileCreated', 'FileModified', 'FileDeleted', 'FileRenamed', 'DirectoryCreated', 'DirectoryModified', 'DirectoryDeleted', 'DirectoryRenamed'];
+    const events = ['FileCreated', 'FileModified', 'FileDeleted', 'FileRenamed', 'FileDone', 'DirectoryCreated', 'DirectoryModified', 'DirectoryDeleted', 'DirectoryRenamed'];
     events.forEach(kind => { const input = node('input'); input.type = 'checkbox'; input.dataset.event = kind; input.dataset.key = 'eventKinds'; input.addEventListener('change', () => { draft.eventKinds = all('[data-event]:checked').map(el => el.dataset.event); changed(); }); const label = node('label', undefined, 'check-label'); label.append(input, node('span', kind.replace(/([a-z])([A-Z])/g, '$1 $2'))); $('event-kinds').append(label); });
     $('watch-choice').append(new Option('Choose a watch…', '')); boot.watches.filter(w => w.local).forEach(w => $('watch-choice').append(new Option(w.name, w.id)));
     boot.schemas.forEach(schema => $('action-kind').append(new Option(schema.displayName, schema.kind)));

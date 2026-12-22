@@ -1,8 +1,13 @@
 using Labrydor.Application.Events;
+using Labrydor.Domain.Configuration;
 using Labrydor.Domain.Watches;
 using Labrydor.Domain.Workflows;
 
 namespace Labrydor.Application.Workflows;
+
+public sealed record WorkflowExecutionDefinitionSnapshot(
+    WorkflowDefinition Workflow,
+    string WatchRootPath);
 
 public sealed record WorkflowExecutionState(
     WorkflowExecutionId Id,
@@ -16,4 +21,5 @@ public sealed record WorkflowExecutionState(
     DateTimeOffset? CompletedAtUtc,
     int RetryCount,
     DateTimeOffset? NextRetryAtUtc,
-    string? LastError);
+    string? LastError,
+    WorkflowExecutionDefinitionSnapshot? DefinitionSnapshot = null);

@@ -2,7 +2,6 @@ using Labrydor.Application.Events;
 using Labrydor.Application.Monitoring;
 using Labrydor.Application.Reconciliation;
 using Labrydor.Application.Runtime;
-using Labrydor.Application.Snmp;
 using Labrydor.Application.Workflows;
 using Labrydor.Domain.Nodes;
 
@@ -18,7 +17,6 @@ public sealed class Worker : BackgroundService
     private readonly WorkflowExecutionRunner _workflowRunner;
     private readonly IWorkflowExecutionStore _workflowExecutionStore;
     private readonly WatchReconciliationCoordinator _reconciliationCoordinator;
-    private readonly HealthTrapPublisher _healthTrapPublisher;
     private readonly IWatchSessionManager _watchSessions;
     private readonly LabrydorRuntimeInfo _runtimeInfo;
     private readonly int _batchSize;
@@ -34,7 +32,6 @@ public sealed class Worker : BackgroundService
         WorkflowExecutionRunner workflowRunner,
         IWorkflowExecutionStore workflowExecutionStore,
         WatchReconciliationCoordinator reconciliationCoordinator,
-        HealthTrapPublisher healthTrapPublisher,
         IWatchSessionManager watchSessions,
         EventCorrelationOptions eventCorrelationOptions,
         IConfiguration configuration,
@@ -48,7 +45,6 @@ public sealed class Worker : BackgroundService
         _workflowRunner = workflowRunner;
         _workflowExecutionStore = workflowExecutionStore;
         _reconciliationCoordinator = reconciliationCoordinator;
-        _healthTrapPublisher = healthTrapPublisher;
         _watchSessions = watchSessions;
         _runtimeInfo = runtimeInfo;
         _batchSize = ReadPositiveInt(configuration, "QueueProcessing:BatchSize", 25);
@@ -136,8 +132,6 @@ public sealed class Worker : BackgroundService
             await RunReconciliationAsync(stoppingToken).ConfigureAwait(false);
 
             await _watchSessions.ApplyActiveConfigurationAsync(stoppingToken).ConfigureAwait(false);
-
-            await _healthTrapPublisher.PublishIfChangedAsync(stoppingToken).ConfigureAwait(false);
 
             _logger.LogDebug(
                 "Labrydor Agent heartbeat for node {NodeName} at {ObservedAtUtc}",

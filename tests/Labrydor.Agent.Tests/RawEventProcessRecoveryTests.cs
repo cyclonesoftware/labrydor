@@ -89,7 +89,7 @@ public sealed class RawEventProcessRecoveryTests
         foreach (string argument in new[]
         {
             typeof(Program).Assembly.Location, "--Storage:DatabasePath=" + database,
-            "--Urls=http://127.0.0.1:0", "--Snmp:Enabled=false", "--Retention:Enabled=false",
+            "--Urls=http://127.0.0.1:0", "--Retention:Enabled=false",
             "--QueueProcessing:BatchSize=" + batchSize, "--QueueProcessing:IntervalSeconds=1",
             "--EventCorrelation:DebounceMilliseconds=0", "--FileReadiness:InitialDelayMilliseconds=0"
         }) { info.ArgumentList.Add(argument); }

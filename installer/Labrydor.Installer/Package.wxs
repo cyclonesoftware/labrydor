@@ -1,0 +1,84 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="Labrydor Agent"
+           Manufacturer="MP Technology Group LLC D/B/A Cyclone Software Solutions"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="7D4E9C2A-3B8F-4A1E-9E6D-2C5A8F1B4D7E"
+           Scope="perMachine">
+    <SummaryInformation Description="Labrydor Windows filesystem monitoring and automation agent" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Feature Id="ProductFeature" Title="Labrydor Agent" Level="1">
+      <ComponentGroupRef Id="AgentFiles" />
+      <ComponentRef Id="AgentServiceComponent" />
+      <ComponentRef Id="AgentProductionConfigComponent" />
+      <ComponentRef Id="ProgramDataComponent" />
+    </Feature>
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Labrydor" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="PROGRAMDATA_LABRYDOR" Name="Labrydor">
+        <Directory Id="PROGRAMDATA_LABRYDOR_DATA" Name="data" />
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="AgentFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.PublishDir)\**">
+        <Exclude Files="$(var.PublishDir)\Labrydor.Agent.exe" />
+        <Exclude Files="$(var.PublishDir)\appsettings.Production.json" />
+      </Files>
+    </ComponentGroup>
+
+    <Component Id="AgentServiceComponent" Directory="INSTALLFOLDER" Guid="A91C3E52-6F4B-4D88-B2E1-8C4D9F201A3B">
+      <File Id="LabrydorAgentExe"
+            Source="$(var.PublishDir)\Labrydor.Agent.exe"
+            KeyPath="yes" />
+
+      <ServiceInstall Id="LabrydorAgentService"
+                      Name="LabrydorAgent"
+                      DisplayName="Labrydor Agent"
+                      Description="Labrydor filesystem monitoring and automation agent."
+                      Type="ownProcess"
+                      Start="auto"
+                      Account="NT SERVICE\LabrydorAgent"
+                      ErrorControl="normal"
+                      Vital="yes">
+        <util:ServiceConfig FirstFailureActionType="restart"
+                            SecondFailureActionType="restart"
+                            ThirdFailureActionType="restart"
+                            RestartServiceDelayInSeconds="5"
+                            ResetPeriodInDays="1" />
+      </ServiceInstall>
+
+      <ServiceControl Id="LabrydorAgentServiceControl"
+                      Name="LabrydorAgent"
+                      Start="install"
+                      Stop="both"
+                      Remove="uninstall"
+                      Wait="yes" />
+    </Component>
+
+    <Component Id="AgentProductionConfigComponent"
+               Directory="INSTALLFOLDER"
+               Guid="B72E4A11-9D3C-4E76-8F12-3A6C5E8D9B01"
+               NeverOverwrite="yes"
+               Permanent="yes">
+      <File Id="AppsettingsProductionJson"
+            Source="$(var.PublishDir)\appsettings.Production.json"
+            KeyPath="yes" />
+    </Component>
+
+    <Component Id="ProgramDataComponent" Directory="PROGRAMDATA_LABRYDOR" Guid="C48F2D19-7E3A-4C91-9A5E-1D7B6E304F2C">
+      <CreateFolder Directory="PROGRAMDATA_LABRYDOR">
+        <util:PermissionEx User="NT SERVICE\LabrydorAgent" GenericAll="yes" />
+      </CreateFolder>
+      <CreateFolder Directory="PROGRAMDATA_LABRYDOR_DATA">
+        <util:PermissionEx User="NT SERVICE\LabrydorAgent" GenericAll="yes" />
+      </CreateFolder>
+    </Component>
+  </Package>
+</Wix>

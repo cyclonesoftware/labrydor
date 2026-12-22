@@ -200,6 +200,71 @@ public sealed class ReadDirectoryChangesFilesystemMonitorTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task CycleCatchesUpFilesCreatedWhileStoppedAndRespectsBaseline()
+    {
+        string baselineFile = Path.Combine(_rootDirectory, "baseline.txt");
+        File.WriteAllText(baselineFile, "before");
+
+        InMemorySnapshotStore snapshotStore = new();
+        RecordingRawFilesystemEventSink firstSink = new();
+        _readerFactory.Reader.Enqueue(new ReadDirectoryChangesReadResult(Overflowed: false, Array.Empty<ReadDirectoryChangesNotification>()));
+
+        ReadDirectoryChangesScanCycle firstCycle = new(
+            Target(_rootDirectory),
+            firstSink,
+            _readerFactory,
+            new ReadDirectoryChangesMonitorOptions(),
+            _clock,
+            snapshotStore);
+        await firstCycle.ExecuteAsync(CancellationToken.None);
+
+        // Cold start must not emit pre-existing files as creates.
+        Assert.Empty(firstSink.Changes);
+
+        // Simulate files arriving while the Agent is stopped.
+        string missedFile = Path.Combine(_rootDirectory, "missed-during-downtime.txt");
+        File.WriteAllText(missedFile, "arrived-while-down");
+
+        RecordingRawFilesystemEventSink secondSink = new();
+        _readerFactory.Reader.Enqueue(new ReadDirectoryChangesReadResult(Overflowed: false, Array.Empty<ReadDirectoryChangesNotification>()));
+
+        ReadDirectoryChangesScanCycle secondCycle = new(
+            Target(_rootDirectory),
+            secondSink,
+            _readerFactory,
+            new ReadDirectoryChangesMonitorOptions(),
+            _clock,
+            snapshotStore);
+        await secondCycle.ExecuteAsync(CancellationToken.None);
+
+        RawFilesystemChange caughtUp = Assert.Single(secondSink.Changes);
+        Assert.Equal(FilesystemEventKind.FileCreated, caughtUp.Kind);
+        Assert.Equal(missedFile, caughtUp.Path);
+    }
+
+    private sealed class InMemorySnapshotStore : Labrydor.Application.Monitoring.Polling.IDirectorySnapshotStore
+    {
+        private Labrydor.Application.Monitoring.Polling.DirectorySnapshot? _snapshot;
+
+        public Task SaveAsync(Labrydor.Application.Monitoring.Polling.DirectorySnapshot snapshot, CancellationToken cancellationToken)
+        {
+            _snapshot = snapshot;
+            return Task.CompletedTask;
+        }
+
+        public Task<Labrydor.Application.Monitoring.Polling.DirectorySnapshotLoad> LoadAsync(WatchId watchId, CancellationToken cancellationToken)
+            => Task.FromResult(_snapshot is null
+                ? Labrydor.Application.Monitoring.Polling.DirectorySnapshotLoad.NotFound
+                : Labrydor.Application.Monitoring.Polling.DirectorySnapshotLoad.Loaded(_snapshot));
+
+        public Task ClearAsync(WatchId watchId, CancellationToken cancellationToken)
+        {
+            _snapshot = null;
+            return Task.CompletedTask;
+        }
+    }
+
     private ReadDirectoryChangesFilesystemMonitor CreateMonitor()
         => new(_readerFactory, new ReadDirectoryChangesMonitorOptions(), _clock);
 

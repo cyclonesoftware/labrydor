@@ -24,10 +24,12 @@ public sealed class FileReadinessEvaluator
 
     public async Task<FileReadinessEvaluation> EvaluateAsync(
         LogicalFilesystemEvent logicalEvent,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool? requireExclusiveAccessOverride = null)
     {
         ArgumentNullException.ThrowIfNull(logicalEvent);
 
+        bool requireExclusiveAccess = requireExclusiveAccessOverride ?? _options.RequireExclusiveAccess;
         DateTimeOffset now = _clock.UtcNow;
         DateTimeOffset earliestByDelay = logicalEvent.ObservedAtUtc.Add(_options.InitialDelay);
 
@@ -42,7 +44,7 @@ public sealed class FileReadinessEvaluator
         }
 
         FileReadinessSnapshot? snapshot = await _probe
-            .TryGetSnapshotAsync(logicalEvent.Path, _options.RequireExclusiveAccess, cancellationToken)
+            .TryGetSnapshotAsync(logicalEvent.Path, requireExclusiveAccess, cancellationToken)
             .ConfigureAwait(false);
 
         if (snapshot is null)
@@ -50,7 +52,7 @@ public sealed class FileReadinessEvaluator
             return Pending(now, now.Add(_correlationOptions.ReadinessRetryInterval), logicalEvent, "File is not currently observable.");
         }
 
-        if (_options.RequireExclusiveAccess && !snapshot.HasExclusiveAccess)
+        if (requireExclusiveAccess && !snapshot.HasExclusiveAccess)
         {
             return PendingFromSnapshot(now, now.Add(_correlationOptions.ReadinessRetryInterval), snapshot, "File is still locked by another process.");
         }

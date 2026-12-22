@@ -18,8 +18,6 @@ public static class NetworkActionResultCodes
     public const string Uploaded = "Uploaded";
     public const string Downloaded = "Downloaded";
     public const string SftpUnavailable = "SftpTransportUnavailable";
+    public const string HostKeyRejected = "HostKeyRejected";
     public const string LogWritten = "LogWritten";
-    public const string TrapSent = "TrapSent";
-    public const string TrapTargetMissing = "TrapTargetMissing";
-    public const string TrapSendFailed = "TrapSendFailed";
 }

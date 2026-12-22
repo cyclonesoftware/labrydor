@@ -96,12 +96,68 @@ public sealed class EmailSftpLogActionTests : IDisposable
                 ("sftpHost", "sftp.example.com"),
                 ("sftpUsername", "agent"),
                 ("sftpPasswordSecret", "secret://sftp-pw"),
+                ("sftpHostKeyFingerprint", "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
                 ("localPath", "a.txt"),
                 ("remotePath", "/incoming/a.txt")),
             CancellationToken.None);
 
         Assert.Equal("Uploaded", result.ResultCode);
         Assert.Equal("s3cr3t", client.LastRequest!.Password);
+        Assert.Equal("SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", client.LastRequest.HostKeyFingerprint);
+    }
+
+    [Fact]
+    public async Task SftpWithoutHostKeyFingerprintFailsPermanently()
+    {
+        SftpTransferActionExecutor executor = new(new InMemorySecretStore(), new FakeSftpTransferClient());
+
+        WorkflowActionResult result = await executor.ExecuteAsync(
+            NetworkActionTestSupport.Context(WorkflowActionKind.SftpTransfer, _watchRoot, Path.Combine(_watchRoot, "a.txt"),
+                ("sftpHost", "sftp.example.com"),
+                ("sftpUsername", "agent"),
+                ("localPath", "a.txt"),
+                ("remotePath", "/incoming/a.txt")),
+            CancellationToken.None);
+
+        Assert.Equal(WorkflowActionOutcome.PermanentFailure, result.Outcome);
+        Assert.Equal("InvalidParameters", result.ResultCode);
+    }
+
+    [Fact]
+    public async Task SftpHostKeyRejectionFailsPermanently()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_watchRoot, "a.txt"), "data");
+        FakeSftpTransferClient client = new(new SftpHostKeyException("Untrusted host key"));
+        SftpTransferActionExecutor executor = new(new InMemorySecretStore(), client);
+
+        WorkflowActionResult result = await executor.ExecuteAsync(
+            NetworkActionTestSupport.Context(WorkflowActionKind.SftpTransfer, _watchRoot, Path.Combine(_watchRoot, "a.txt"),
+                ("sftpHost", "sftp.example.com"),
+                ("sftpUsername", "agent"),
+                ("sftpHostKeyFingerprint", "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+                ("localPath", "a.txt"),
+                ("remotePath", "/incoming/a.txt")),
+            CancellationToken.None);
+
+        Assert.Equal(WorkflowActionOutcome.PermanentFailure, result.Outcome);
+        Assert.Equal("HostKeyRejected", result.ResultCode);
+    }
+
+    [Fact]
+    public void SftpVerifyHostKeyAcceptsMatchingSha256AndRejectsMismatch()
+    {
+        byte[] hostKey = "ssh-ed25519-test-host-key"u8.ToArray();
+        byte[] hash = System.Security.Cryptography.SHA256.HashData(hostKey);
+        string base64 = Convert.ToBase64String(hash);
+        string base64Unpadded = base64.TrimEnd('=');
+        string hex = Convert.ToHexString(hash);
+
+        Assert.True(SshNetSftpTransferClient.VerifyHostKey("SHA256:" + base64, hostKey));
+        Assert.True(SshNetSftpTransferClient.VerifyHostKey("SHA256:" + base64Unpadded, hostKey));
+        Assert.True(SshNetSftpTransferClient.VerifyHostKey(hex, hostKey));
+        Assert.False(SshNetSftpTransferClient.VerifyHostKey("SHA256:" + base64, "wrong-key"u8.ToArray()));
+        Assert.False(SshNetSftpTransferClient.VerifyHostKey("not-a-valid-fingerprint", hostKey));
+        Assert.False(SshNetSftpTransferClient.VerifyHostKey(string.Empty, hostKey));
     }
 
     [Fact]
@@ -113,6 +169,7 @@ public sealed class EmailSftpLogActionTests : IDisposable
             NetworkActionTestSupport.Context(WorkflowActionKind.SftpTransfer, _watchRoot, Path.Combine(_watchRoot, "a.txt"),
                 ("sftpHost", "sftp.example.com"),
                 ("sftpUsername", "agent"),
+                ("sftpHostKeyFingerprint", "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
                 ("localPath", @"..\outside.txt"),
                 ("remotePath", "/incoming/a.txt")),
             CancellationToken.None);

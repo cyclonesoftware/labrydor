@@ -1,0 +1,27 @@
+baseURL = "/"
+locale = "en-us"
+title = "Labrydor Documentation"
+theme = "labrydor-docs"
+relativeURLs = true
+
+[outputs]
+  home = ["HTML", "RSS", "JSON"]
+
+[params]
+  description = "Windows-first filesystem monitoring and durable workflow automation."
+  productName = "Labrydor"
+  editionLabel = "Core"
+  githubRepo = "https://github.com/cyclonesoftware/labrydor"
+  logo = "images/labrydor-logo.png"
+
+[markup]
+  [markup.goldmark]
+    [markup.goldmark.renderer]
+      unsafe = false
+  [markup.highlight]
+    noClasses = false
+    lineNos = false
+  [markup.tableOfContents]
+    startLevel = 2
+    endLevel = 3
+    ordered = false

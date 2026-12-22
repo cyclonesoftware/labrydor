@@ -1,3 +1,4 @@
+using System.Net;
 using Labrydor.Application.Configuration;
 using Labrydor.Application.Configuration.Serialization;
 using IConfigurationSource = Labrydor.Application.Configuration.IConfigurationSource;
@@ -24,6 +25,40 @@ namespace Labrydor.LocalApi;
 /// </summary>
 public static class LocalApiEndpoints
 {
+    public static WebApplication UseLabrydorNetworkBindingGuard(this WebApplication app)
+    {
+        app.Use(async (context, next) =>
+        {
+            LocalNetworkSettingsService? networkSettings = context.RequestServices.GetService<LocalNetworkSettingsService>();
+            if (networkSettings is not null && context.Connection.LocalIpAddress is { } localIp && !IPAddress.IsLoopback(localIp))
+            {
+                LocalNetworkBindingSettings current = networkSettings.Current;
+                string path = context.Request.Path.Value ?? string.Empty;
+                bool isApiSurface = path.StartsWith("/api", StringComparison.OrdinalIgnoreCase)
+                    || path.Equals("/health", StringComparison.OrdinalIgnoreCase)
+                    || path.StartsWith("/openapi", StringComparison.OrdinalIgnoreCase);
+
+                if (isApiSurface && !current.BindApiAllInterfaces)
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    await context.Response.WriteAsync("External connections to the Local API are disabled.", context.RequestAborted);
+                    return;
+                }
+
+                if (!isApiSurface && !current.BindWebUiAllInterfaces)
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    await context.Response.WriteAsync("External connections to the Local Console are disabled.", context.RequestAborted);
+                    return;
+                }
+            }
+
+            await next();
+        });
+
+        return app;
+    }
+
     public static WebApplication MapLabrydorLocalApi(this WebApplication app)
     {
         app.MapOpenApi();
@@ -326,6 +361,11 @@ public static class LocalApiEndpoints
 
         IConfigurationSource configurationSource = app.Services.GetRequiredService<IConfigurationSource>();
         await configurationSource.InitializeAsync(CancellationToken.None);
+
+        if (app.Services.GetService<LocalNetworkSettingsService>() is { } networkSettings)
+        {
+            await networkSettings.GetAsync(CancellationToken.None);
+        }
 
         ILocalCredentialStore credentialStore = app.Services.GetRequiredService<ILocalCredentialStore>();
         IReadOnlyList<LocalCredential> existing = await credentialStore.GetAllAsync(CancellationToken.None);

@@ -1,16 +1,23 @@
+using Labrydor.Application.Configuration;
+using Labrydor.Domain.Configuration;
+using Labrydor.Domain.Watches;
+
 namespace Labrydor.Application.Events;
 
 public sealed class LogicalFilesystemEventReadinessProcessor
 {
     private readonly ILogicalFilesystemEventStore _logicalEventStore;
     private readonly FileReadinessEvaluator _readinessEvaluator;
+    private readonly IEffectiveConfigurationReader? _configurationReader;
 
     public LogicalFilesystemEventReadinessProcessor(
         ILogicalFilesystemEventStore logicalEventStore,
-        FileReadinessEvaluator readinessEvaluator)
+        FileReadinessEvaluator readinessEvaluator,
+        IEffectiveConfigurationReader? configurationReader = null)
     {
         _logicalEventStore = logicalEventStore;
         _readinessEvaluator = readinessEvaluator;
+        _configurationReader = configurationReader;
     }
 
     public async Task<LogicalFilesystemEventReadinessResult> ProcessDueAsync(
@@ -27,6 +34,10 @@ public sealed class LogicalFilesystemEventReadinessProcessor
             .GetPendingReadyCandidatesAsync(dueAtUtc, batchSize, cancellationToken)
             .ConfigureAwait(false);
 
+        EffectiveConfiguration? configuration = dueEvents.Count > 0 && _configurationReader is not null
+            ? await _configurationReader.ReadAsync(cancellationToken).ConfigureAwait(false)
+            : null;
+
         int readyCount = 0;
         int deferredCount = 0;
         int failedCount = 0;
@@ -35,8 +46,9 @@ public sealed class LogicalFilesystemEventReadinessProcessor
         {
             try
             {
+                bool? requireExclusiveAccessOverride = ResolveExclusiveAccessOverride(configuration, logicalEvent);
                 FileReadinessEvaluation evaluation = await _readinessEvaluator
-                    .EvaluateAsync(logicalEvent, cancellationToken)
+                    .EvaluateAsync(logicalEvent, cancellationToken, requireExclusiveAccessOverride)
                     .ConfigureAwait(false);
 
                 if (evaluation.IsReady)
@@ -75,5 +87,17 @@ public sealed class LogicalFilesystemEventReadinessProcessor
             readyCount,
             deferredCount,
             failedCount);
+    }
+
+    private static bool? ResolveExclusiveAccessOverride(
+        EffectiveConfiguration? configuration,
+        LogicalFilesystemEvent logicalEvent)
+    {
+        WatchDefinition? watch = configuration?.Watches
+            .FirstOrDefault(candidate => candidate.Id == logicalEvent.WatchId);
+
+        return watch is not null && watch.EventKinds.RequiresExclusiveAccess(logicalEvent.Kind)
+            ? true
+            : null;
     }
 }

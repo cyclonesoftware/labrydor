@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  {{- partial "head.html" . -}}
+</head>
+<body>
+  <div class="docs-shell">
+    {{- partial "sidebar.html" . -}}
+    <div class="docs-main">
+      {{- partial "topbar.html" . -}}
+      <div class="docs-body-wrap{{ if or .IsHome (not .TableOfContents) }} no-toc{{ end }}">
+        <article class="docs-article">
+          {{- partial "breadcrumbs.html" . -}}
+          {{ block "main" . }}{{ end }}
+          {{- partial "prev-next.html" . -}}
+        </article>
+        {{- if and (not .IsHome) .TableOfContents -}}
+          {{- partial "toc.html" . -}}
+        {{- end -}}
+      </div>
+      {{- partial "footer.html" . -}}
+    </div>
+  </div>
+  <script src="{{ "js/docs.js" | relURL }}"></script>
+</body>
+</html>

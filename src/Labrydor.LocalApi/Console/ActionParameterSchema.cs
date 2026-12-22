@@ -115,6 +115,7 @@ public static class ActionParameterSchema
             Number(NetworkActionParameters.SftpPort, "Port", defaultValue: "22"),
             Text(NetworkActionParameters.SftpUsername, "Username", required: true),
             Secret(NetworkActionParameters.SftpPasswordSecret, "Password secret"),
+            Text(NetworkActionParameters.SftpHostKeyFingerprint, "Host key SHA-256 fingerprint", required: true),
             Choice(NetworkActionParameters.Direction, "Direction", "upload", ["upload", "download"]),
             Text(NetworkActionParameters.LocalPath, "Local path", required: true),
             Text(NetworkActionParameters.RemotePath, "Remote path", required: true)
@@ -135,17 +136,6 @@ public static class ActionParameterSchema
         [
             Choice(NetworkActionParameters.Level, "Level", "Information", ["Trace", "Debug", "Information", "Warning", "Error", "Critical"]),
             Text(NetworkActionParameters.Message, "Message", required: true)
-        ]),
-        new(WorkflowActionKind.SendSnmpTrap, "SNMP trap", "Sends an SNMP trap.",
-        [
-            Text(NetworkActionParameters.SnmpHost, "Host", required: true),
-            Number(NetworkActionParameters.SnmpPort, "Port", defaultValue: "162"),
-            Choice(NetworkActionParameters.SnmpVersion, "Version", "v2c", ["v2c", "v3"]),
-            Secret(NetworkActionParameters.SnmpCommunitySecret, "Community secret"),
-            Text(NetworkActionParameters.SnmpUser, "User"),
-            Secret(NetworkActionParameters.SnmpAuthSecret, "Auth secret"),
-            Secret(NetworkActionParameters.SnmpPrivSecret, "Privacy secret"),
-            Text(NetworkActionParameters.SnmpTrapOid, "Trap OID")
         ])
     ];
 

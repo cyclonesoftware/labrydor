@@ -1,0 +1,9 @@
+{{ $src := .Get "src" }}
+{{ $alt := .Get "alt" | default "Labrydor Local Console screenshot" }}
+{{ $caption := .Get "caption" }}
+<figure class="docs-figure">
+  <img src="{{ $src | relURL }}" alt="{{ $alt }}" loading="lazy" />
+  {{ with $caption }}
+    <figcaption>{{ . }}</figcaption>
+  {{ end }}
+</figure>

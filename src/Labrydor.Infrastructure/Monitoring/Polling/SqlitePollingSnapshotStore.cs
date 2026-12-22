@@ -22,8 +22,9 @@ public sealed class SqlitePollingSnapshotStore : IDirectorySnapshotStore
     };
 
     private readonly string _databasePath;
+    private readonly string _providerName;
 
-    public SqlitePollingSnapshotStore(string databasePath)
+    public SqlitePollingSnapshotStore(string databasePath, string providerName = ProviderName)
     {
         if (string.IsNullOrWhiteSpace(databasePath))
         {
@@ -31,6 +32,7 @@ public sealed class SqlitePollingSnapshotStore : IDirectorySnapshotStore
         }
 
         _databasePath = databasePath;
+        _providerName = string.IsNullOrWhiteSpace(providerName) ? ProviderName : providerName;
     }
 
     public async Task SaveAsync(DirectorySnapshot snapshot, CancellationToken cancellationToken)
@@ -63,7 +65,7 @@ public sealed class SqlitePollingSnapshotStore : IDirectorySnapshotStore
                 entries_json = excluded.entries_json;
             """;
         command.Parameters.AddWithValue("$watchId", snapshot.WatchId.ToString());
-        command.Parameters.AddWithValue("$provider", ProviderName);
+        command.Parameters.AddWithValue("$provider", _providerName);
         command.Parameters.AddWithValue("$formatVersion", snapshot.FormatVersion);
         command.Parameters.AddWithValue("$capturedAtUtc", SqliteLocalDatabase.FormatDateTime(snapshot.CapturedAtUtc));
         command.Parameters.AddWithValue("$entriesJson", entriesJson);
@@ -88,7 +90,7 @@ public sealed class SqlitePollingSnapshotStore : IDirectorySnapshotStore
                 AND provider = $provider;
             """;
         command.Parameters.AddWithValue("$watchId", watchId.ToString());
-        command.Parameters.AddWithValue("$provider", ProviderName);
+        command.Parameters.AddWithValue("$provider", _providerName);
 
         await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
 
@@ -140,7 +142,7 @@ public sealed class SqlitePollingSnapshotStore : IDirectorySnapshotStore
                 AND provider = $provider;
             """;
         command.Parameters.AddWithValue("$watchId", watchId.ToString());
-        command.Parameters.AddWithValue("$provider", ProviderName);
+        command.Parameters.AddWithValue("$provider", _providerName);
 
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }

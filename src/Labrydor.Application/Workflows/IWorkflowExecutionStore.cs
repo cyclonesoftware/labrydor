@@ -4,6 +4,11 @@ namespace Labrydor.Application.Workflows;
 
 public interface IWorkflowExecutionStore
 {
+    Task CreateWorkflowExecutionAsync(
+        WorkflowExecutionState execution,
+        IReadOnlyList<ActionExecutionState> actions,
+        CancellationToken cancellationToken);
+
     Task UpsertWorkflowExecutionAsync(
         WorkflowExecutionState execution,
         CancellationToken cancellationToken);

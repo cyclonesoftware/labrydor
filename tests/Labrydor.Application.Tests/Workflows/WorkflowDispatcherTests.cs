@@ -86,6 +86,37 @@ public sealed class WorkflowDispatcherTests
     }
 
     [Fact]
+    public async Task FileDoneDispatchesCreatedAndRenamedAndFiltersStandaloneModified()
+    {
+        Harness harness = new();
+        WatchId watchId = WatchId.New();
+        WorkflowId workflowId = WorkflowId.New();
+
+        harness.Configure(
+            new Domain.Configuration.WatchDefinition(
+                watchId,
+                "Incoming",
+                @"C:\Incoming",
+                WatchMonitoringMode.Automatic,
+                new[] { FilesystemEventKind.FileDone },
+                workflowId,
+                Domain.Configuration.ConfigurationObjectOwnership.LocalOwned),
+            WorkflowTestConfiguration.Workflow(workflowId, WorkflowTestConfiguration.Action(1, WorkflowActionKind.CopyFile)));
+
+        LogicalFilesystemEvent created = harness.AddReady(watchId, @"C:\Incoming\run1.tdms", FilesystemEventKind.FileCreated);
+        LogicalFilesystemEvent renamed = harness.AddReady(watchId, @"C:\Incoming\run2.tdms", FilesystemEventKind.FileRenamed);
+        LogicalFilesystemEvent modified = harness.AddReady(watchId, @"C:\Incoming\existing.tdms", FilesystemEventKind.FileModified);
+
+        WorkflowDispatchResult result = await harness.Dispatcher.DispatchDueAsync(CancellationToken.None);
+
+        Assert.Equal(2, result.Dispatched);
+        Assert.Equal(1, result.Filtered);
+        Assert.Equal(LogicalFilesystemEventStatus.Dispatched, harness.Logical.Events[created.Id].Status);
+        Assert.Equal(LogicalFilesystemEventStatus.Dispatched, harness.Logical.Events[renamed.Id].Status);
+        Assert.Equal(LogicalFilesystemEventStatus.Filtered, harness.Logical.Events[modified.Id].Status);
+    }
+
+    [Fact]
     public async Task FilterEvaluationErrorFailsEventVisiblyWithoutDropping()
     {
         Harness harness = new(new WatchFilterOptions { RegexMatchTimeout = TimeSpan.FromMilliseconds(50) });

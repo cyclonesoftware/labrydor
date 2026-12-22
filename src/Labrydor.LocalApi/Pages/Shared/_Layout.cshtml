@@ -1,29 +1,118 @@
 @using System.Security.Claims
+@{
+    string currentPath = Context.Request.Path.Value ?? string.Empty;
+    bool IsActive(string href)
+    {
+        if (string.Equals(href, "/console", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Equals(currentPath, "/console", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(currentPath, "/console/", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return currentPath.StartsWith(href, StringComparison.OrdinalIgnoreCase);
+    }
+}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>@ViewData["Title"] - Labrydor Local Console</title>
+    <link rel="icon" type="image/png" href="/_content/Labrydor.LocalApi/labrydor-logo.png" />
     <link rel="stylesheet" href="/_content/Labrydor.LocalApi/console.css" />
 </head>
 <body>
     <div class="shell">
         <aside class="sidebar">
-            <div class="brand">
-                <strong>Labrydor</strong>
-                <span>Local Agent</span>
-            </div>
-            <nav>
-                <a href="/console">Dashboard</a>
-                <a href="/console/watches">Watches</a>
-                <a href="/console/workflows">Workflows</a>
-                <a href="/console/history">History</a>
-                <a href="/console/secrets">Secrets</a>
-                <a href="/console/health">Health</a>
-                <a href="/console/audit">Audit</a>
-                <a href="/console/diagnostics">Diagnostics</a>
-                <a href="/console/settings">Settings</a>
+            <a class="brand" href="/console">
+                <img class="brand-logo" src="/_content/Labrydor.LocalApi/labrydor-logo.png" alt="Labrydor" />
+                <div class="brand-text">
+                    <strong>Labrydor</strong>
+                    <span>Local Agent</span>
+                </div>
+            </a>
+            <nav class="nav" aria-label="Console navigation">
+                <div class="nav-group">
+                    <div class="nav-group-label">Overview</div>
+                    <a class="@(IsActive("/console") ? "active" : null)" href="/console">
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3" y="3" width="7" height="7" rx="1" />
+                            <rect x="14" y="3" width="7" height="7" rx="1" />
+                            <rect x="14" y="14" width="7" height="7" rx="1" />
+                            <rect x="3" y="14" width="7" height="7" rx="1" />
+                        </svg>
+                        <span>Dashboard</span>
+                    </a>
+                </div>
+
+                <div class="nav-group">
+                    <div class="nav-group-label">Automation</div>
+                    <a class="@(IsActive("/console/workflows") ? "active" : null)" href="/console/workflows">
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="16 3 21 3 21 8" />
+                            <line x1="4" y1="20" x2="21" y2="3" />
+                            <polyline points="21 16 21 21 16 21" />
+                            <line x1="15" y1="15" x2="21" y2="21" />
+                            <line x1="4" y1="4" x2="9" y2="9" />
+                        </svg>
+                        <span>Workflows</span>
+                    </a>
+                    <a class="@(IsActive("/console/watches") ? "active" : null)" href="/console/watches">
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                            <circle cx="12" cy="12" r="3" />
+                        </svg>
+                        <span>Watches</span>
+                    </a>
+                    <a class="@(IsActive("/console/secrets") ? "active" : null)" href="/console/secrets">
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                        </svg>
+                        <span>Secrets</span>
+                    </a>
+                </div>
+
+                <div class="nav-group">
+                    <div class="nav-group-label">Operations</div>
+                    <a class="@(IsActive("/console/history") ? "active" : null)" href="/console/history">
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="10" />
+                            <polyline points="12 6 12 12 16 14" />
+                        </svg>
+                        <span>History</span>
+                    </a>
+                    <a class="@(IsActive("/console/health") ? "active" : null)" href="/console/health">
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+                        </svg>
+                        <span>Health</span>
+                    </a>
+                    <a class="@(IsActive("/console/audit") ? "active" : null)" href="/console/audit">
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                        </svg>
+                        <span>Audit</span>
+                    </a>
+                    <a class="@(IsActive("/console/diagnostics") ? "active" : null)" href="/console/diagnostics">
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="4 17 10 11 4 5" />
+                            <line x1="12" y1="19" x2="20" y2="19" />
+                        </svg>
+                        <span>Diagnostics</span>
+                    </a>
+                </div>
+
+                <div class="nav-group">
+                    <div class="nav-group-label">System</div>
+                    <a class="@(IsActive("/console/settings") ? "active" : null)" href="/console/settings">
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="3" />
+                            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                        </svg>
+                        <span>Settings</span>
+                    </a>
+                </div>
             </nav>
         </aside>
         <main class="content">

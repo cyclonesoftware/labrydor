@@ -68,6 +68,31 @@ public sealed class FilesystemEventCorrelationHandlerTests
         Assert.Equal(@"C:\Incoming\order.tmp", logicalEvent.PreviousPath);
     }
 
+    [Fact]
+    public async Task HandleAsyncPreservesFileRenamedWhenFollowedByModified()
+    {
+        MutableClock clock = new(new DateTimeOffset(2026, 8, 29, 12, 0, 0, TimeSpan.Zero));
+        InMemoryLogicalFilesystemEventStore store = new();
+        FilesystemEventCorrelationHandler handler = CreateHandler(store, clock);
+        WatchId watchId = WatchId.New();
+        DurableFilesystemEvent renamed = CreateRawEvent(
+            clock.UtcNow,
+            FilesystemEventKind.FileRenamed,
+            watchId,
+            previousPath: @"C:\Incoming\run.tmp");
+        DurableFilesystemEvent modified = CreateRawEvent(
+            clock.UtcNow.AddMilliseconds(250),
+            FilesystemEventKind.FileModified,
+            watchId);
+
+        await handler.HandleAsync(renamed, CancellationToken.None);
+        await handler.HandleAsync(modified, CancellationToken.None);
+
+        LogicalFilesystemEvent logicalEvent = Assert.Single(store.Events.Values);
+        Assert.Equal(FilesystemEventKind.FileRenamed, logicalEvent.Kind);
+        Assert.Equal(@"C:\Incoming\run.tmp", logicalEvent.PreviousPath);
+    }
+
     private static FilesystemEventCorrelationHandler CreateHandler(
         InMemoryLogicalFilesystemEventStore store,
         MutableClock clock,

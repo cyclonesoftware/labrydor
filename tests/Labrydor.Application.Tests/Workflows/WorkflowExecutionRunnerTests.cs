@@ -224,6 +224,41 @@ public sealed class WorkflowExecutionRunnerTests
             return Task.FromResult(WorkflowActionResult.Succeeded("OK"));
         });
 
+    [Fact]
+    public async Task QueuedExecutionUsesDispatchTimeDefinitionSnapshotAfterConfigEdit()
+    {
+        Harness harness = new();
+        Domain.Configuration.WorkflowActionDefinition originalAction = new(
+            WorkflowActionId.New(),
+            1,
+            "Copy",
+            WorkflowActionKind.CopyFile,
+            new Dictionary<string, string> { ["tag"] = "v1" });
+        harness.Configure(originalAction);
+        await harness.DispatchAsync();
+
+        harness.Configure(new Domain.Configuration.WorkflowActionDefinition(
+            WorkflowActionId.New(),
+            1,
+            "Copy",
+            WorkflowActionKind.CopyFile,
+            new Dictionary<string, string> { ["tag"] = "v2" }));
+
+        string? observedTag = null;
+        WorkflowExecutionRunner runner = harness.BuildRunner(new FakeWorkflowActionExecutor(
+            WorkflowActionKind.CopyFile,
+            (context, _) =>
+            {
+                observedTag = context.Action.Parameters["tag"];
+                return Task.FromResult(WorkflowActionResult.Succeeded("Copied", "ok"));
+            }));
+
+        WorkflowRunResult result = await runner.RunDueAsync(CancellationToken.None);
+
+        Assert.Equal(1, result.Succeeded);
+        Assert.Equal("v1", observedTag);
+    }
+
     private sealed class Harness
     {
         private readonly WorkflowSchedulerOptions _options;

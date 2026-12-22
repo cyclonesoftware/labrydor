@@ -5,7 +5,54 @@
 }
 
 <h1>Settings</h1>
-<p class="muted">Runtime settings shown here are read-only unless they already flow through durable local configuration.</p>
+<p class="muted">Runtime settings shown here are read-only unless they flow through durable local configuration.</p>
+
+@if (!string.IsNullOrWhiteSpace(Model.Message))
+{
+    <div class="message ok">@Model.Message</div>
+}
+@if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+{
+    <div class="message error">@Model.ErrorMessage</div>
+}
+
+<div class="panel" style="margin-bottom:16px; padding:20px">
+    <h2 style="margin-bottom:8px">Network Binding (Web UI &amp; Local API)</h2>
+    <p class="muted" style="margin:0 0 16px">Choose whether to accept external connections (<code>0.0.0.0</code>) or restrict access to local loopback (<code>127.0.0.1</code>) for each surface independently.</p>
+    @if (Model.BindWebUiAllInterfaces || Model.BindApiAllInterfaces)
+    {
+        <div class="message warn" style="margin-bottom:16px">
+            <strong>Security notice:</strong> Binding to <code>0.0.0.0</code> exposes this Agent over the network. Place it behind HTTPS/TLS (or a reverse proxy) and restrict firewall access.
+        </div>
+    }
+    <form method="post" asp-page-handler="Network" class="stack" style="gap:16px">
+        @Html.AntiForgeryToken()
+        <div class="grid" style="gap:16px; align-items:end">
+            <label>
+                <span>Web UI (<code>/console</code>)</span>
+                <select asp-for="BindWebUiAllInterfaces">
+                    <option value="false">127.0.0.1 (Local loopback only)</option>
+                    <option value="true">0.0.0.0 (All external interfaces)</option>
+                </select>
+            </label>
+            <label>
+                <span>Local API (<code>/api</code>, <code>/health</code>)</span>
+                <select asp-for="BindApiAllInterfaces">
+                    <option value="false">127.0.0.1 (Local loopback only)</option>
+                    <option value="true">0.0.0.0 (All external interfaces)</option>
+                </select>
+            </label>
+            <label>
+                <span>Listen port</span>
+                <input asp-for="ListenPort" type="number" min="1" max="65535" />
+            </label>
+        </div>
+        <div>
+            <button class="primary" type="submit">Save network binding</button>
+        </div>
+    </form>
+</div>
+
 <div class="grid">
     <div class="card">
         <h2>Storage</h2>
@@ -16,12 +63,6 @@
         <p>Pending warning: @Model.Settings.HealthQueueWarningPendingCount</p>
         <p>Pending critical: @Model.Settings.HealthQueueCriticalPendingCount</p>
         <p>Processing warning: @Model.Settings.HealthQueueWarningProcessingCount</p>
-    </div>
-    <div class="card">
-        <h2>SNMP</h2>
-        <p>Enabled: @Model.Settings.SnmpEnabled</p>
-        <p>Listen port: @Model.Settings.SnmpListenPort</p>
-        <p>Version: @Model.Settings.SnmpVersion</p>
     </div>
     <div class="card">
         <h2>Retention</h2>

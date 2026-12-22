@@ -1,7 +1,11 @@
+using Labrydor.Application.Configuration;
 using Labrydor.Application.Events;
+using Labrydor.Application.Tests.Workflows;
 using Labrydor.Application.Time;
+using Labrydor.Domain.Configuration;
 using Labrydor.Domain.Events;
 using Labrydor.Domain.Watches;
+using Labrydor.Domain.Workflows;
 
 namespace Labrydor.Application.Tests.Events;
 
@@ -97,6 +101,70 @@ public sealed class LogicalFilesystemEventReadinessProcessorTests
 
         Assert.False(evaluation.IsReady);
         Assert.Equal(now.AddSeconds(3), evaluation.NextCheckAtUtc);
+    }
+
+    [Fact]
+    public async Task ProcessDueAsyncRequiresExclusiveAccessWhenWatchIncludesFileDone()
+    {
+        DateTimeOffset now = new(2026, 8, 29, 12, 0, 0, TimeSpan.Zero);
+        MutableClock clock = new(now);
+        InMemoryLogicalFilesystemEventStore store = new();
+        FakeFileReadinessProbe probe = new();
+        WatchId watchId = WatchId.New();
+        WorkflowTestConfiguration config = new();
+        WorkflowId workflowId = WorkflowId.New();
+        config.Set(WorkflowTestConfiguration.Configuration(
+            new WatchDefinition(
+                watchId,
+                "NI Stream",
+                @"C:\Incoming",
+                WatchMonitoringMode.Automatic,
+                new[] { FilesystemEventKind.FileDone },
+                workflowId,
+                ConfigurationObjectOwnership.LocalOwned),
+            WorkflowTestConfiguration.Workflow(workflowId, WorkflowTestConfiguration.Action(1, WorkflowActionKind.CopyFile))));
+
+        LogicalFilesystemEvent logicalEvent = PendingFileEvent(now.AddSeconds(-10), now.AddSeconds(-1)) with
+        {
+            WatchId = watchId
+        };
+        store.Events.Add(logicalEvent.Id, logicalEvent);
+        probe.Snapshots[logicalEvent.Path] = new FileReadinessSnapshot(
+            100,
+            now.AddSeconds(-10),
+            now.AddSeconds(-5),
+            HasExclusiveAccess: false);
+
+        FileReadinessEvaluator evaluator = new(
+            probe,
+            clock,
+            new FileReadinessOptions
+            {
+                InitialDelay = TimeSpan.Zero,
+                StableSizeInterval = TimeSpan.Zero,
+                QuietPeriod = TimeSpan.Zero,
+                RequireExclusiveAccess = false
+            },
+            new EventCorrelationOptions { ReadinessRetryInterval = TimeSpan.FromSeconds(1) });
+        LogicalFilesystemEventReadinessProcessor processor = new(store, evaluator, config);
+
+        LogicalFilesystemEventReadinessResult lockedResult = await processor.ProcessDueAsync(clock.UtcNow, 10, CancellationToken.None);
+
+        Assert.Equal(0, lockedResult.ReadyCount);
+        Assert.Equal(1, lockedResult.DeferredCount);
+        Assert.Equal("File is still locked by another process.", store.Events[logicalEvent.Id].ReadinessLastError);
+
+        clock.UtcNow = clock.UtcNow.AddSeconds(1);
+        probe.Snapshots[logicalEvent.Path] = new FileReadinessSnapshot(
+            200,
+            now.AddSeconds(-10),
+            now.AddSeconds(-1),
+            HasExclusiveAccess: true);
+
+        LogicalFilesystemEventReadinessResult releasedResult = await processor.ProcessDueAsync(clock.UtcNow, 10, CancellationToken.None);
+
+        Assert.Equal(1, releasedResult.ReadyCount);
+        Assert.Equal(LogicalFilesystemEventStatus.Ready, store.Events[logicalEvent.Id].Status);
     }
 
     private static LogicalFilesystemEventReadinessProcessor CreateProcessor(

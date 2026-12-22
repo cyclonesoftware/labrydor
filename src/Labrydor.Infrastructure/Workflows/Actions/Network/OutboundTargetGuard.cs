@@ -37,7 +37,15 @@ public static class OutboundTargetGuard
 
     public static bool IsNonPublic(IPAddress address)
     {
-        if (IPAddress.IsLoopback(address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any))
+        if (address.IsIPv4MappedToIPv6)
+        {
+            address = address.MapToIPv4();
+        }
+
+        if (IPAddress.IsLoopback(address)
+            || address.Equals(IPAddress.Any)
+            || address.Equals(IPAddress.IPv6Any)
+            || address.Equals(IPAddress.None))
         {
             return true;
         }
@@ -45,7 +53,9 @@ public static class OutboundTargetGuard
         if (address.AddressFamily == AddressFamily.InterNetwork)
         {
             byte[] bytes = address.GetAddressBytes();
-            return bytes[0] == 10
+            return bytes[0] == 0
+                || bytes[0] == 10
+                || (bytes[0] == 100 && bytes[1] >= 64 && bytes[1] <= 127) // CGNAT 100.64.0.0/10
                 || (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31)
                 || (bytes[0] == 192 && bytes[1] == 168)
                 || (bytes[0] == 169 && bytes[1] == 254) // link-local / cloud metadata

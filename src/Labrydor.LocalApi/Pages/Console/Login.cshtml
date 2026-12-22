@@ -5,9 +5,12 @@
 }
 
 <div class="login panel stack">
-    <div>
-        <h1>Sign In</h1>
-        <p class="muted">Use a local console account for this Agent.</p>
+    <div class="row">
+        <img class="login-logo" src="/_content/Labrydor.LocalApi/labrydor-logo.png" alt="Labrydor" />
+        <div>
+            <h1 style="margin-bottom: 2px;">Sign In</h1>
+            <p class="muted" style="margin: 0;">Use a local console account for this Agent.</p>
+        </div>
     </div>
     @if (!string.IsNullOrWhiteSpace(Model.Message))
     {

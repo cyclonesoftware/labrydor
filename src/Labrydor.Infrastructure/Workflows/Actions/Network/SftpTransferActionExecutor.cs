@@ -32,6 +32,7 @@ public sealed class SftpTransferActionExecutor : IWorkflowActionExecutor
 
         string? host = NetworkActionParameters.Get(context.Action, NetworkActionParameters.SftpHost);
         string? username = NetworkActionParameters.Get(context.Action, NetworkActionParameters.SftpUsername);
+        string? hostKeyFingerprint = NetworkActionParameters.Get(context.Action, NetworkActionParameters.SftpHostKeyFingerprint);
         string? localPathParameter = NetworkActionParameters.Get(context.Action, NetworkActionParameters.LocalPath);
         string? remotePath = NetworkActionParameters.Get(context.Action, NetworkActionParameters.RemotePath);
 
@@ -40,6 +41,12 @@ public sealed class SftpTransferActionExecutor : IWorkflowActionExecutor
         {
             return WorkflowActionResult.Permanent(NetworkActionResultCodes.InvalidParameters,
                 "'sftpHost', 'sftpUsername', 'localPath', and 'remotePath' parameters are required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(hostKeyFingerprint))
+        {
+            return WorkflowActionResult.Permanent(NetworkActionResultCodes.InvalidParameters,
+                "'sftpHostKeyFingerprint' parameter is required to verify the SFTP server identity.");
         }
 
         if (FilesystemActionSupport.ResolveWithinRoot(context.WatchRootPath, localPathParameter, out string localPath) is { } pathError)
@@ -78,7 +85,8 @@ public sealed class SftpTransferActionExecutor : IWorkflowActionExecutor
             direction,
             localPath,
             remotePath,
-            context.AttemptToken);
+            context.AttemptToken,
+            hostKeyFingerprint);
 
         try
         {
@@ -101,6 +109,10 @@ public sealed class SftpTransferActionExecutor : IWorkflowActionExecutor
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
+        }
+        catch (SftpHostKeyException exception)
+        {
+            return WorkflowActionResult.Permanent(NetworkActionResultCodes.HostKeyRejected, redactor.Redact(exception.Message));
         }
         catch (UnsafeFilesystemPathException exception)
         {

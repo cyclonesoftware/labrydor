@@ -151,6 +151,11 @@ public sealed class FilesystemEventCorrelationHandler : IFilesystemEventHandler
             return existing;
         }
 
+        if (IsRenamed(existing) && IsModified(incoming))
+        {
+            return existing;
+        }
+
         if (IsRenamed(incoming) || IsRenamed(existing))
         {
             return incoming;

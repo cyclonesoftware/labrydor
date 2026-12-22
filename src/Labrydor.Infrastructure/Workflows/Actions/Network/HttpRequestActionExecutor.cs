@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using Labrydor.Application.Security;
 using Labrydor.Application.Workflows.Actions;
@@ -8,15 +9,25 @@ namespace Labrydor.Infrastructure.Workflows.Actions.Network;
 
 /// <summary>
 /// Performs an HTTP/HTTPS request. Only http and https schemes are allowed; the target is validated by the
-/// <see cref="OutboundTargetGuard"/> (SSRF-sensitive, opt-in for private networks); redirects are never
-/// auto-followed; and credentials come from secret references and are redacted from results. 2xx is
-/// success, 5xx/408/429/timeouts are retryable, and other 4xx are permanent.
+/// <see cref="OutboundTargetGuard"/> (SSRF-sensitive, opt-in for private networks) and connections are
+/// pinned to the validated addresses to prevent DNS rebinding; redirects are never auto-followed; and
+/// credentials come from secret references and are redacted from results. 2xx is success, 5xx/408/429/timeouts
+/// are retryable, and other 4xx are permanent.
 /// </summary>
 public sealed class HttpRequestActionExecutor : IWorkflowActionExecutor
 {
     private readonly ISecretStore _secretStore;
     private readonly IHostAddressResolver _addressResolver;
-    private readonly HttpMessageHandler _handler;
+    private readonly HttpMessageHandler? _handler;
+
+    public HttpRequestActionExecutor(
+        ISecretStore secretStore,
+        IHostAddressResolver addressResolver)
+    {
+        _secretStore = secretStore ?? throw new ArgumentNullException(nameof(secretStore));
+        _addressResolver = addressResolver ?? throw new ArgumentNullException(nameof(addressResolver));
+        _handler = null;
+    }
 
     public HttpRequestActionExecutor(
         ISecretStore secretStore,
@@ -79,7 +90,10 @@ public sealed class HttpRequestActionExecutor : IWorkflowActionExecutor
         using HttpRequestMessage request = BuildRequest(context, uri, authorization);
         int timeoutSeconds = NetworkActionParameters.GetInt(context.Action, NetworkActionParameters.TimeoutSeconds, 30);
 
-        using HttpClient client = new(_handler, disposeHandler: false)
+        bool disposeHandler = _handler is null;
+        HttpMessageHandler effectiveHandler = _handler ?? CreatePinnedHandler(addresses);
+
+        using HttpClient client = new(effectiveHandler, disposeHandler: disposeHandler)
         {
             Timeout = TimeSpan.FromSeconds(timeoutSeconds)
         };
@@ -104,6 +118,39 @@ public sealed class HttpRequestActionExecutor : IWorkflowActionExecutor
         {
             return WorkflowActionResult.Retryable(NetworkActionResultCodes.TransportError, redactor.Redact(exception.Message));
         }
+    }
+
+    internal static HttpMessageHandler CreatePinnedHandler(IReadOnlyList<IPAddress> addresses)
+    {
+        return new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            ConnectCallback = async (connectionContext, ct) =>
+            {
+                Exception? lastException = null;
+                foreach (IPAddress address in addresses)
+                {
+                    Socket socket = new(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
+                    {
+                        NoDelay = true
+                    };
+                    try
+                    {
+                        await socket.ConnectAsync(new IPEndPoint(address, connectionContext.DnsEndPoint.Port), ct)
+                            .ConfigureAwait(false);
+                        return new NetworkStream(socket, ownsSocket: true);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        socket.Dispose();
+                        lastException = ex;
+                    }
+                }
+
+                throw lastException ?? new HttpRequestException(
+                    $"Could not connect to any validated address for '{connectionContext.DnsEndPoint.Host}'.");
+            }
+        };
     }
 
     private static HttpRequestMessage BuildRequest(WorkflowActionContext context, Uri uri, string? authorization)

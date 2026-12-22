@@ -1,7 +1,7 @@
 @page "/console/watches/edit"
 @model Labrydor.LocalApi.Pages.Console.WatchEditModel
 @{
-    ViewData["Title"] = "Edit watch";
+    ViewData["Title"] = Model.Heading;
 }
 
 <h1>@Model.Heading</h1>
@@ -15,39 +15,72 @@
     <input type="hidden" asp-for="ExpectedVersion" />
     <div class="grid">
         <label>
-            Name
-            <input asp-for="Name" />
+            Watch name
+            <input asp-for="Name" placeholder="Incoming invoices" />
         </label>
         <label>
-            Root path
-            <input asp-for="RootPath" />
-        </label>
-        <label>
-            Monitoring mode
-            <select asp-for="MonitoringMode" asp-items="Model.MonitoringModes"></select>
+            Folder path on this Agent
+            <input asp-for="RootPath" placeholder="C:\Incoming" />
         </label>
         <label>
             Workflow
             <select asp-for="WorkflowId" asp-items="Model.WorkflowOptions"></select>
         </label>
-        <label>
-            Event kinds
-            <input asp-for="EventKinds" />
-        </label>
     </div>
-    <label>
-        Filters
-        <textarea asp-for="FiltersText"></textarea>
-    </label>
-    <p class="muted">Filter lines use: effect|kind|pattern|comparison|threshold|timestampUtc|attribute. Excludes are evaluated first; if any include exists, at least one include must match.</p>
+    <p class="field-help">Use a full local path or UNC share accessible to the Agent. This is a folder on the Agent, even when you are reviewing remotely.</p>
+    <fieldset class="event-options">
+        <legend>Run when</legend>
+        <div class="grid">
+            @foreach (var option in Model.EventKindOptions)
+            {
+                bool isChecked = Model.SelectedEventKinds.Contains(option.Value, StringComparer.OrdinalIgnoreCase);
+                <label class="check-label">
+                    <input type="checkbox" name="SelectedEventKinds" value="@option.Value" checked="@isChecked" />
+                    <span>@option.Label</span>
+                </label>
+            }
+        </div>
+    </fieldset>
+    <details open>
+        <summary>File filters and monitoring</summary>
+        <div class="stack advanced-fields">
+            <div class="grid">
+                <label>
+                    Include file names
+                    <textarea asp-for="IncludePatterns" placeholder="*.pdf&#10;*.csv"></textarea>
+                </label>
+                <label>
+                    Exclude file names
+                    <textarea asp-for="ExcludePatterns" placeholder="*.tmp"></textarea>
+                </label>
+            </div>
+            <p class="field-help">One wildcard pattern per line. Leave includes empty to accept all names.</p>
+            <label>
+                Monitoring mode
+                <select asp-for="MonitoringMode" asp-items="Model.MonitoringModes"></select>
+            </label>
+            <details>
+                <summary>Advanced filters &amp; testing</summary>
+                <div class="stack advanced-fields">
+                    <label>
+                        Advanced filters
+                        <textarea asp-for="FiltersText"></textarea>
+                    </label>
+                    <p class="field-help">Filter lines use: effect|kind|pattern|comparison|threshold|timestampUtc|attribute. Excludes are evaluated first; if any include exists, at least one include must match.</p>
+                    <label>
+                        Sample path
+                        <input asp-for="SamplePath" />
+                    </label>
+                    <div class="row">
+                        <button type="submit" asp-page-handler="TestAccess">Test folder access</button>
+                        <button type="submit" asp-page-handler="TestFilter">Test sample path</button>
+                    </div>
+                </div>
+            </details>
+        </div>
+    </details>
     <div class="row">
         <button class="primary" type="submit">Apply changes</button>
-        <button type="submit" asp-page-handler="TestAccess">Test folder access</button>
-        <button type="submit" asp-page-handler="TestFilter">Test sample path</button>
         <a class="button" href="/console/watches">Back</a>
     </div>
-    <label>
-        Sample path
-        <input asp-for="SamplePath" />
-    </label>
 </form>

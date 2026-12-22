@@ -43,10 +43,19 @@ public sealed class WatchEditModel : ConsolePageModel
     public string MonitoringMode { get; set; } = WatchMonitoringMode.Automatic.ToString();
 
     [BindProperty]
-    public string EventKinds { get; set; } = "FileCreated,FileModified,FileRenamed";
+    public List<string> SelectedEventKinds { get; set; } = new() { "FileCreated" };
+
+    [BindProperty]
+    public string? EventKinds { get; set; }
 
     [BindProperty]
     public string? WorkflowId { get; set; }
+
+    [BindProperty]
+    public string? IncludePatterns { get; set; }
+
+    [BindProperty]
+    public string? ExcludePatterns { get; set; }
 
     [BindProperty]
     public string? FiltersText { get; set; }
@@ -63,6 +72,19 @@ public sealed class WatchEditModel : ConsolePageModel
     public List<SelectListItem> MonitoringModes { get; private set; } = new();
 
     public List<SelectListItem> WorkflowOptions { get; private set; } = new();
+
+    public IReadOnlyList<(string Value, string Label)> EventKindOptions { get; } =
+    [
+        ("FileCreated", "File Created"),
+        ("FileModified", "File Modified"),
+        ("FileDeleted", "File Deleted"),
+        ("FileRenamed", "File Renamed"),
+        ("FileDone", "File Done"),
+        ("DirectoryCreated", "Directory Created"),
+        ("DirectoryModified", "Directory Modified"),
+        ("DirectoryDeleted", "Directory Deleted"),
+        ("DirectoryRenamed", "Directory Renamed")
+    ];
 
     public async Task<IActionResult> OnGetAsync()
     {
@@ -86,9 +108,18 @@ public sealed class WatchEditModel : ConsolePageModel
             Name = watch.Name;
             RootPath = watch.RootPath;
             MonitoringMode = watch.MonitoringMode.ToString();
-            EventKinds = string.Join(",", watch.EventKinds);
+            SelectedEventKinds = watch.EventKinds.Select(kind => kind.ToString()).ToList();
             WorkflowId = watch.WorkflowId?.Value.ToString();
-            FiltersText = ConsoleConfigurationEditor.RenderFilters(watch.Filters);
+            IncludePatterns = string.Join('\n', watch.Filters
+                .Where(filter => filter.Kind == WatchFilterKind.NameWildcard && filter.Effect == WatchFilterEffect.Include)
+                .Select(filter => filter.Pattern));
+            ExcludePatterns = string.Join('\n', watch.Filters
+                .Where(filter => filter.Kind == WatchFilterKind.NameWildcard && filter.Effect == WatchFilterEffect.Exclude)
+                .Select(filter => filter.Pattern));
+            IReadOnlyList<WatchFilter> advancedFilters = watch.Filters
+                .Where(filter => filter.Kind != WatchFilterKind.NameWildcard)
+                .ToList();
+            FiltersText = ConsoleConfigurationEditor.RenderFilters(advancedFilters);
         }
 
         return Page();
@@ -156,7 +187,7 @@ public sealed class WatchEditModel : ConsolePageModel
         await LoadOptionsAsync().ConfigureAwait(false);
         try
         {
-            IReadOnlyList<WatchFilter> watchFilters = ConsoleConfigurationEditor.ParseFilters(FiltersText);
+            IReadOnlyList<WatchFilter> watchFilters = BuildFilters();
             string sample = string.IsNullOrWhiteSpace(SamplePath) ? Path.Combine(RootPath, "sample.txt") : SamplePath;
             WatchFilterCandidate candidate = WatchFilterCandidate.Create(RootPath, sample);
             WatchFilterDecision decision = _filters.Evaluate(watchFilters, candidate, DateTimeOffset.UtcNow);
@@ -176,18 +207,45 @@ public sealed class WatchEditModel : ConsolePageModel
     {
         WatchId id = new(Id ?? Guid.NewGuid());
         WatchMonitoringMode mode = Enum.Parse<WatchMonitoringMode>(MonitoringMode, ignoreCase: true);
-        IReadOnlyList<FilesystemEventKind> kinds = EventKinds
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        IEnumerable<string> rawKinds = SelectedEventKinds.Count > 0
+            ? SelectedEventKinds
+            : (EventKinds ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        IReadOnlyList<FilesystemEventKind> kinds = rawKinds
+            .Where(kind => !string.IsNullOrWhiteSpace(kind))
             .Select(kind => Enum.Parse<FilesystemEventKind>(kind, ignoreCase: true))
+            .Distinct()
             .ToList();
         WorkflowId? workflowId = Guid.TryParse(WorkflowId, out Guid parsedWorkflowId) ? new WorkflowId(parsedWorkflowId) : null;
-        return new WatchDefinition(id, Name, RootPath, mode, kinds, workflowId, ConfigurationObjectOwnership.LocalOwned, ConsoleConfigurationEditor.ParseFilters(FiltersText));
+        return new WatchDefinition(id, Name, RootPath, mode, kinds, workflowId, ConfigurationObjectOwnership.LocalOwned, BuildFilters());
+    }
+
+    private IReadOnlyList<WatchFilter> BuildFilters()
+    {
+        List<WatchFilter> filters = new();
+        AddWildcardPatterns(filters, IncludePatterns, WatchFilterEffect.Include);
+        AddWildcardPatterns(filters, ExcludePatterns, WatchFilterEffect.Exclude);
+        filters.AddRange(ConsoleConfigurationEditor.ParseFilters(FiltersText));
+        return filters;
+    }
+
+    private static void AddWildcardPatterns(List<WatchFilter> filters, string? text, WatchFilterEffect effect)
+    {
+        foreach (string pattern in (text ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            filters.Add(new WatchFilter(effect, WatchFilterKind.NameWildcard, pattern));
+        }
     }
 
     private async Task<EffectiveConfiguration> LoadOptionsAsync()
     {
         EffectiveConfiguration current = await _configuration.GetEffectiveAsync(HttpContext.RequestAborted).ConfigureAwait(false);
-        MonitoringModes = Enum.GetValues<WatchMonitoringMode>().Select(mode => new SelectListItem(mode.ToString(), mode.ToString())).ToList();
+        MonitoringModes = new List<SelectListItem>
+        {
+            new("Automatic (recommended)", WatchMonitoringMode.Automatic.ToString()),
+            new("USN Journal", WatchMonitoringMode.UsnJournal.ToString()),
+            new("ReadDirectoryChanges", WatchMonitoringMode.ReadDirectoryChanges.ToString()),
+            new("Polling", WatchMonitoringMode.Polling.ToString())
+        };
         WorkflowOptions = new List<SelectListItem> { new("None", string.Empty) };
         WorkflowOptions.AddRange(current.Workflows.Select(workflow => new SelectListItem(workflow.Name, workflow.Id.Value.ToString())));
         return current;

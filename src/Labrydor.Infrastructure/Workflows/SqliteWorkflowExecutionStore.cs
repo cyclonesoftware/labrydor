@@ -1,6 +1,8 @@
+using System.Text.Json;
 using Labrydor.Application.Events;
 using Labrydor.Application.History;
 using Labrydor.Application.Workflows;
+using Labrydor.Domain.Configuration;
 using Labrydor.Domain.Watches;
 using Labrydor.Domain.Workflows;
 using Labrydor.Infrastructure.Persistence;
@@ -22,6 +24,131 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
         _databasePath = databasePath;
     }
 
+    public async Task CreateWorkflowExecutionAsync(
+        WorkflowExecutionState execution,
+        IReadOnlyList<ActionExecutionState> actions,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(execution);
+        ArgumentNullException.ThrowIfNull(actions);
+
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using SqliteTransaction transaction = connection.BeginTransaction();
+
+        await using (SqliteCommand workflowCommand = connection.CreateCommand())
+        {
+            workflowCommand.Transaction = transaction;
+            workflowCommand.CommandText = WorkflowUpsertSql;
+            AddWorkflowExecutionParameters(workflowCommand, execution);
+            await workflowCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (ActionExecutionState action in actions)
+        {
+            await using SqliteCommand actionCommand = connection.CreateCommand();
+            actionCommand.Transaction = transaction;
+            actionCommand.CommandText = ActionUpsertSql;
+            AddActionExecutionParameters(actionCommand, action);
+            await actionCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private const string WorkflowUpsertSql =
+        """
+        INSERT INTO workflow_executions (
+            id,
+            workflow_id,
+            watch_id,
+            logical_event_id,
+            status,
+            created_at_utc,
+            updated_at_utc,
+            started_at_utc,
+            completed_at_utc,
+            retry_count,
+            next_retry_at_utc,
+            last_error,
+            definition_snapshot_json)
+        VALUES (
+            $id,
+            $workflowId,
+            $watchId,
+            $logicalEventId,
+            $status,
+            $createdAtUtc,
+            $updatedAtUtc,
+            $startedAtUtc,
+            $completedAtUtc,
+            $retryCount,
+            $nextRetryAtUtc,
+            $lastError,
+            $definitionSnapshotJson)
+        ON CONFLICT(id) DO UPDATE SET
+            workflow_id = excluded.workflow_id,
+            watch_id = excluded.watch_id,
+            logical_event_id = excluded.logical_event_id,
+            status = excluded.status,
+            created_at_utc = excluded.created_at_utc,
+            updated_at_utc = excluded.updated_at_utc,
+            started_at_utc = excluded.started_at_utc,
+            completed_at_utc = excluded.completed_at_utc,
+            retry_count = excluded.retry_count,
+            next_retry_at_utc = excluded.next_retry_at_utc,
+            last_error = excluded.last_error,
+            definition_snapshot_json = COALESCE(excluded.definition_snapshot_json, workflow_executions.definition_snapshot_json);
+        """;
+
+    private const string ActionUpsertSql =
+        """
+        INSERT INTO action_executions (
+            id,
+            workflow_execution_id,
+            action_id,
+            status,
+            created_at_utc,
+            updated_at_utc,
+            started_at_utc,
+            completed_at_utc,
+            attempt,
+            next_retry_at_utc,
+            result_code,
+            error,
+            attempt_token,
+            effect_started_at_utc)
+        VALUES (
+            $id,
+            $workflowExecutionId,
+            $actionId,
+            $status,
+            $createdAtUtc,
+            $updatedAtUtc,
+            $startedAtUtc,
+            $completedAtUtc,
+            $attempt,
+            $nextRetryAtUtc,
+            $resultCode,
+            $error,
+            $attemptToken,
+            $effectStartedAtUtc)
+        ON CONFLICT(id) DO UPDATE SET
+            workflow_execution_id = excluded.workflow_execution_id,
+            action_id = excluded.action_id,
+            status = excluded.status,
+            created_at_utc = excluded.created_at_utc,
+            updated_at_utc = excluded.updated_at_utc,
+            started_at_utc = excluded.started_at_utc,
+            completed_at_utc = excluded.completed_at_utc,
+            attempt = excluded.attempt,
+            next_retry_at_utc = excluded.next_retry_at_utc,
+            result_code = excluded.result_code,
+            error = excluded.error,
+            attempt_token = excluded.attempt_token,
+            effect_started_at_utc = excluded.effect_started_at_utc;
+        """;
+
     public async Task UpsertWorkflowExecutionAsync(
         WorkflowExecutionState execution,
         CancellationToken cancellationToken)
@@ -32,47 +159,7 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
 
         await using SqliteCommand command = connection.CreateCommand();
-        command.CommandText =
-            """
-            INSERT INTO workflow_executions (
-                id,
-                workflow_id,
-                watch_id,
-                logical_event_id,
-                status,
-                created_at_utc,
-                updated_at_utc,
-                started_at_utc,
-                completed_at_utc,
-                retry_count,
-                next_retry_at_utc,
-                last_error)
-            VALUES (
-                $id,
-                $workflowId,
-                $watchId,
-                $logicalEventId,
-                $status,
-                $createdAtUtc,
-                $updatedAtUtc,
-                $startedAtUtc,
-                $completedAtUtc,
-                $retryCount,
-                $nextRetryAtUtc,
-                $lastError)
-            ON CONFLICT(id) DO UPDATE SET
-                workflow_id = excluded.workflow_id,
-                watch_id = excluded.watch_id,
-                logical_event_id = excluded.logical_event_id,
-                status = excluded.status,
-                created_at_utc = excluded.created_at_utc,
-                updated_at_utc = excluded.updated_at_utc,
-                started_at_utc = excluded.started_at_utc,
-                completed_at_utc = excluded.completed_at_utc,
-                retry_count = excluded.retry_count,
-                next_retry_at_utc = excluded.next_retry_at_utc,
-                last_error = excluded.last_error;
-            """;
+        command.CommandText = WorkflowUpsertSql;
         AddWorkflowExecutionParameters(command, execution);
 
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -100,7 +187,8 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
                 completed_at_utc,
                 retry_count,
                 next_retry_at_utc,
-                last_error
+                last_error,
+                definition_snapshot_json
             FROM workflow_executions
             WHERE id = $id;
             """;
@@ -144,7 +232,8 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
                 completed_at_utc,
                 retry_count,
                 next_retry_at_utc,
-                last_error
+                last_error,
+                definition_snapshot_json
             FROM workflow_executions
             WHERE status IN ($pending, $running)
                 OR (status = $waitingForRetry AND next_retry_at_utc IS NOT NULL AND next_retry_at_utc <= $dueAtUtc)
@@ -218,7 +307,8 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
                 completed_at_utc,
                 retry_count,
                 next_retry_at_utc,
-                last_error
+                last_error,
+                definition_snapshot_json
             FROM workflow_executions
             ORDER BY updated_at_utc DESC, id
             LIMIT $limit;
@@ -297,7 +387,8 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
                 workflow_executions.completed_at_utc,
                 workflow_executions.retry_count,
                 workflow_executions.next_retry_at_utc,
-                workflow_executions.last_error
+                workflow_executions.last_error,
+                workflow_executions.definition_snapshot_json
             FROM workflow_executions
             LEFT JOIN logical_filesystem_events
                 ON logical_filesystem_events.id = workflow_executions.logical_event_id
@@ -472,7 +563,8 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
                 completed_at_utc,
                 retry_count,
                 next_retry_at_utc,
-                last_error
+                last_error,
+                definition_snapshot_json
             FROM workflow_executions
             WHERE logical_event_id = $logicalEventId
             ORDER BY created_at_utc DESC, id
@@ -588,6 +680,10 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
         command.Parameters.AddWithValue("$retryCount", execution.RetryCount);
         SqliteLocalDatabase.AddNullableDateTime(command.Parameters, "$nextRetryAtUtc", execution.NextRetryAtUtc);
         SqliteLocalDatabase.AddNullableString(command.Parameters, "$lastError", execution.LastError);
+        SqliteLocalDatabase.AddNullableString(
+            command.Parameters,
+            "$definitionSnapshotJson",
+            SerializeDefinitionSnapshot(execution.DefinitionSnapshot));
     }
 
     private static void AddActionExecutionParameters(
@@ -624,8 +720,73 @@ public sealed class SqliteWorkflowExecutionStore : IWorkflowExecutionStore
             reader.IsDBNull(8) ? null : SqliteLocalDatabase.ParseDateTime(reader.GetString(8)),
             reader.GetInt32(9),
             reader.IsDBNull(10) ? null : SqliteLocalDatabase.ParseDateTime(reader.GetString(10)),
-            reader.IsDBNull(11) ? null : reader.GetString(11));
+            reader.IsDBNull(11) ? null : reader.GetString(11),
+            reader.IsDBNull(12) ? null : DeserializeDefinitionSnapshot(reader.GetString(12)));
     }
+
+    private static string? SerializeDefinitionSnapshot(WorkflowExecutionDefinitionSnapshot? snapshot)
+    {
+        if (snapshot is null)
+        {
+            return null;
+        }
+
+        DefinitionSnapshotDocument doc = new(
+            snapshot.WatchRootPath,
+            snapshot.Workflow.Id.Value,
+            snapshot.Workflow.Name,
+            (int)snapshot.Workflow.Ownership,
+            snapshot.Workflow.Actions
+                .Select(a => new ActionSnapshotDocument(
+                    a.Id.Value,
+                    a.Order,
+                    a.Name,
+                    (int)a.Kind,
+                    new Dictionary<string, string>(a.Parameters)))
+                .ToList());
+
+        return JsonSerializer.Serialize(doc);
+    }
+
+    private static WorkflowExecutionDefinitionSnapshot? DeserializeDefinitionSnapshot(string json)
+    {
+        DefinitionSnapshotDocument? doc = JsonSerializer.Deserialize<DefinitionSnapshotDocument>(json);
+        if (doc is null)
+        {
+            return null;
+        }
+
+        List<WorkflowActionDefinition> actions = doc.Actions
+            .Select(a => new WorkflowActionDefinition(
+                new WorkflowActionId(a.Id),
+                a.Order,
+                a.Name,
+                (WorkflowActionKind)a.Kind,
+                a.Parameters))
+            .ToList();
+
+        WorkflowDefinition workflow = new(
+            new WorkflowId(doc.WorkflowId),
+            doc.WorkflowName,
+            actions,
+            (ConfigurationObjectOwnership)doc.Ownership);
+
+        return new WorkflowExecutionDefinitionSnapshot(workflow, doc.WatchRootPath);
+    }
+
+    private sealed record DefinitionSnapshotDocument(
+        string WatchRootPath,
+        Guid WorkflowId,
+        string WorkflowName,
+        int Ownership,
+        List<ActionSnapshotDocument> Actions);
+
+    private sealed record ActionSnapshotDocument(
+        Guid Id,
+        int Order,
+        string Name,
+        int Kind,
+        Dictionary<string, string> Parameters);
 
     private static ActionExecutionState ReadActionExecution(SqliteDataReader reader)
     {

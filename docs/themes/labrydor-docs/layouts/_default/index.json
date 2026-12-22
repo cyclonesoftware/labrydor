@@ -1,0 +1,11 @@
+{{- $pages := slice -}}
+{{- range .Site.RegularPages -}}
+  {{- $pages = $pages | append (dict
+    "title" .Title
+    "url" .RelPermalink
+    "section" (.Section | humanize)
+    "description" (.Description | default (.Summary | plainify | truncate 140))
+    "content" (.Plain | truncate 2000)
+  ) -}}
+{{- end -}}
+{{- $pages | jsonify -}}

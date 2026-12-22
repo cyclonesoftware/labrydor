@@ -15,7 +15,6 @@ namespace Labrydor.Agent.Tests;
 /// <summary>
 /// Single-host smoke: the Agent process serves the console, activates a watch/workflow, and the
 /// in-process engine turns a dropped file into a durable event, workflow, action, and history trace.
-/// SNMP stays disabled so the suite never binds UDP 161.
 /// </summary>
 public sealed class AgentHostSmokeTests : IDisposable
 {
@@ -37,8 +36,6 @@ public sealed class AgentHostSmokeTests : IDisposable
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(webBuilder =>
         {
             webBuilder.UseSetting("Storage:DatabasePath", databasePath);
-            webBuilder.UseSetting("Snmp:Enabled", "false");
-            webBuilder.UseSetting("Snmp:AllowPrivilegedPort", "false");
             webBuilder.UseSetting("QueueProcessing:IntervalSeconds", "1");
             webBuilder.UseSetting("Polling:IntervalMilliseconds", "150");
             webBuilder.UseSetting("EventCorrelation:DebounceMilliseconds", "0");

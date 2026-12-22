@@ -4,12 +4,43 @@ All notable changes to Labrydor core are documented in this file.
 
 This changelog follows the spirit of Keep a Changelog, but each dated section is treated as a release instead of using an Unreleased section.
 
-## 2026-12-20
+## 2026-12-21
 
 ### Changed
 
+- Updated `README.md` and `docs/hugo.toml` to point to `https://github.com/cyclonesoftware/labrydor`, added the hosted documentation URL (`https://labrydor.cyclonesoftwaresolutions.com`) to `README.md`, and removed the stale `NOTICE` link from the License section.
+
+## 2026-12-20
+
+### Added
+
+- Added the `FileDone` (`File Done`) watch event kind for workflows and watches, enabling exclusive-access (`FileShare.None`) readiness gating for newly created or renamed files so streaming writers (such as NI TDMS/DAQmx, media captures, and file transfers) complete and close their handles before dispatch; also bound `FileReadiness:RequireExclusiveAccess` in `Labrydor.Agent`.
+- Added a **Watch Triggers Reference** page in `docs/content/configuration/triggers-reference.md` documenting all 9 `Run when` triggers (including `File Done`), monitoring modes, readiness gates, and filters, and aligned the Watch Editor (`/console/watches/edit`) with the Guided Workflow Editor's trigger layout (**Run when** checkboxes and **Include/Exclude file names**).
+
+- Added a Hugo-based documentation site under `docs/` (`hugo.toml`, custom `labrydor-docs` theme matching the Local Console palette, client-side search, and `LABRYDOR-MIB.mib` download) folding in all existing markdown docs, documenting every Local Console screen with live-captured screenshots, and documenting all `appsettings.json` keys, environment variables, CLI flags, and 15 built-in workflow actions.
+- Added a Network Binding section to Console Settings (`/console/settings`) allowing administrators to independently bind the Web UI (`/console`) and Local API (`/api`, `/health`) to `0.0.0.0` (all external interfaces) or `127.0.0.1` (loopback only) with configurable listen port and per-surface request filtering (schema migration 13).
+- Added a self-contained `win-x64` WiX v5 MSI installer (`installer/Labrydor.Installer/`), `scripts/Build-LabrydorMsi.ps1`, and a GitHub Actions release workflow (`.github/workflows/release.yml`) that builds, tests, audits, packages the `.msi` with a `.sha256` checksum, and publishes GitHub Releases on `v*` tags.
+- Added `Licensor Line of Business:` to `NOTICE` under PolyForm Shield 1.0.0 covering Labrydor filesystem monitoring, workflow automation, and enterprise fleet management.
+- Added the public Labrydor logo (`assets/labrydor-logo.png`), GitHub CI/release/platform/license badges, and a Planned Enterprise Fleet Manager (Q3 2027) section to `README.md`.
+
+### Fixed
+
+- Fixed SFTP server identity verification: `SftpTransferActionExecutor` and `SshNetSftpTransferClient` now require `sftpHostKeyFingerprint` (SHA-256 base64 or hex) and validate the server host key in `HostKeyReceived` before authentication, failing closed (`HostKeyRejected`) on mismatch.
+- Fixed HTTP outbound SSRF guard bypasses: `OutboundTargetGuard.IsNonPublic` now normalizes IPv4-mapped IPv6 addresses (`::ffff:*`) and blocks `0.0.0.0/8` and CGNAT `100.64.0.0/10`, and `HttpRequestActionExecutor` pins `SocketsHttpHandler.ConnectCallback` to the validated IP addresses to prevent DNS rebinding.
+- Fixed non-atomic workflow and action dispatch persistence: `IWorkflowExecutionStore.CreateWorkflowExecutionAsync` (`SqliteWorkflowExecutionStore`) now commits the `workflow_executions` row and all `action_executions` rows in a single SQLite transaction.
+- Fixed queued and retrying workflow executions reading live configuration: `WorkflowDispatcher` now persists a `definition_snapshot_json` snapshot (schema migration 12) on `workflow_executions`, and `WorkflowExecutionRunner` executes against that snapshot instead of live `EffectiveConfiguration`.
+- Fixed `ReadDirectoryChangesW` watches missing files created, modified, or deleted while the Agent is stopped: `ReadDirectoryChangesScanCycle` now persists directory snapshots via `IDirectorySnapshotStore` (`ReadDirectoryChangesW` provider key) and performs a startup catch-up diff filtered by the watch's configured event kinds.
+
+### Changed
+
+- Updated the Hugo documentation site (`docs/`) theme header, Local Console navigation docs, and all 12 captured UI screenshots (`docs/static/images/screenshots/*.png`) to match the updated Local Console logo and grouped sidebar menu.
+- Switched `core` license from PolyForm Shield 1.0.0 to **GNU Affero General Public License v3.0 (AGPL-3.0)** (`LICENSE.md`), simplified `NOTICE`, and updated the `README.md` license badge and section.
 - Retargeted all projects from `net9.0` to `net10.0` (.NET 10 LTS, supported to November 2028; .NET 9 support ended 2026-11-10) and updated Microsoft packages to 10.0.16. Added `global.json` requiring a .NET 10 SDK, moved CI to .NET 10, and updated build paths and runtime prerequisites in the docs and soak harness.
 - Changed the copyright holder in `NOTICE` to MP Technology Group LLC D/B/A Cyclone Software Solutions.
+
+### Removed
+
+- Removed SNMP polling, trap publishing, the `SendSnmpTrap` workflow action, the `Lextm.SharpSnmpLib` dependency, `Snmp` configuration/Console settings, and `LABRYDOR-MIB` / SNMP documentation (because Labrydor will not register an IANA Private Enterprise Number).
 
 ## 2026-12-19
 

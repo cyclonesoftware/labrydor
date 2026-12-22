@@ -110,6 +110,55 @@ public sealed class HttpRequestActionExecutorTests
         Assert.Equal("SecretMissing", result.ResultCode);
     }
 
+    [Theory]
+    [InlineData("::ffff:127.0.0.1")]
+    [InlineData("::ffff:10.0.0.1")]
+    [InlineData("::ffff:169.254.169.254")]
+    [InlineData("::ffff:192.168.1.1")]
+    [InlineData("100.64.0.1")]
+    [InlineData("0.0.0.0")]
+    public async Task NonPublicAndMappedIpv6TargetsAreBlockedByDefault(string ipAddress)
+    {
+        FakeHttpMessageHandler handler = new(_ => new HttpResponseMessage(HttpStatusCode.OK));
+        HttpRequestActionExecutor executor = new(new InMemorySecretStore(), new FakeHostAddressResolver(ipAddress), handler);
+
+        WorkflowActionResult blocked = await Execute(executor, ("url", "http://rebind.example/hook"));
+        Assert.Equal("BlockedTarget", blocked.ResultCode);
+        Assert.Equal(WorkflowActionOutcome.PermanentFailure, blocked.Outcome);
+        Assert.Null(handler.LastRequest);
+    }
+
+    [Fact]
+    public async Task PinnedHandlerConnectsToValidatedAddressWithoutReResolvingDns()
+    {
+        using System.Net.Sockets.TcpListener listener = new(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        Task acceptTask = Task.Run(async () =>
+        {
+            using System.Net.Sockets.TcpClient client = await listener.AcceptTcpClientAsync();
+            using System.Net.Sockets.NetworkStream stream = client.GetStream();
+            byte[] buffer = new byte[1024];
+            _ = await stream.ReadAsync(buffer);
+            byte[] response = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray();
+            await stream.WriteAsync(response);
+        });
+
+        // Hostname does not resolve in real DNS; ConnectCallback must use the pinned Loopback address.
+        HttpRequestActionExecutor executor = new(
+            new InMemorySecretStore(),
+            new FakeHostAddressResolver("127.0.0.1"));
+
+        WorkflowActionResult result = await Execute(executor,
+            ("url", $"http://nonexistent.invalid:{port}/hook"),
+            ("allowPrivateNetwork", "true"));
+
+        await acceptTask;
+        Assert.Equal(WorkflowActionOutcome.Succeeded, result.Outcome);
+        Assert.Equal("Http200", result.ResultCode);
+    }
+
     private static Task<WorkflowActionResult> Execute(HttpRequestActionExecutor executor, params (string, string)[] parameters)
         => executor.ExecuteAsync(
             NetworkActionTestSupport.Context(WorkflowActionKind.HttpRequest, WatchRoot, Path.Combine(WatchRoot, "a.json"), parameters),

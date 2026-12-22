@@ -15,7 +15,11 @@ public sealed record SftpRequest(
     SftpDirection Direction,
     string LocalPath,
     string RemotePath,
-    string? IdempotencyToken = null);
+    string? IdempotencyToken = null,
+    string? HostKeyFingerprint = null);
+
+public sealed class SftpHostKeyException(string message, Exception? innerException = null)
+    : Exception(message, innerException);
 
 /// <summary>
 /// Performs an SFTP transfer through a replaceable transport implementation. The executor reports a

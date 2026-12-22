@@ -5,7 +5,7 @@ namespace Labrydor.Infrastructure.Persistence;
 
 public sealed class SqliteLocalDatabaseMigrator : ILocalDatabaseMigrator
 {
-    public const int LatestSchemaVersion = 11;
+    public const int LatestSchemaVersion = 13;
 
     private readonly string _databasePath;
 
@@ -101,6 +101,16 @@ public sealed class SqliteLocalDatabaseMigrator : ILocalDatabaseMigrator
             if (!appliedVersions.Contains(11))
             {
                 await ApplyMigration0011Async(connection, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (!appliedVersions.Contains(12))
+            {
+                await ApplyMigration0012Async(connection, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (!appliedVersions.Contains(13))
+            {
+                await ApplyMigration0013Async(connection, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (SqliteException exception)
@@ -637,6 +647,49 @@ public sealed class SqliteLocalDatabaseMigrator : ILocalDatabaseMigrator
             cancellationToken).ConfigureAwait(false);
 
         await RecordMigrationAsync(connection, transaction, 11, cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task ApplyMigration0012Async(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using SqliteTransaction transaction = connection.BeginTransaction();
+
+        await ExecuteNonQueryAsync(
+            connection,
+            transaction,
+            """
+            ALTER TABLE workflow_executions
+            ADD COLUMN definition_snapshot_json TEXT NULL;
+            """,
+            cancellationToken).ConfigureAwait(false);
+
+        await RecordMigrationAsync(connection, transaction, 12, cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task ApplyMigration0013Async(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using SqliteTransaction transaction = connection.BeginTransaction();
+
+        await ExecuteNonQueryAsync(
+            connection,
+            transaction,
+            """
+            CREATE TABLE IF NOT EXISTS local_network_settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                bind_ui_external INTEGER NOT NULL DEFAULT 0,
+                bind_api_external INTEGER NOT NULL DEFAULT 0,
+                listen_port INTEGER NOT NULL DEFAULT 5075,
+                updated_at_utc TEXT NOT NULL
+            );
+            """,
+            cancellationToken).ConfigureAwait(false);
+
+        await RecordMigrationAsync(connection, transaction, 13, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
