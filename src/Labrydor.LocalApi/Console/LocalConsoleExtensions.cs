@@ -64,8 +64,22 @@ public static class LocalConsoleExtensions
 
     public static WebApplication MapLabrydorLocalConsole(this WebApplication app)
     {
-        app.UseStaticFiles();
+        bool hasModules = app.Services.GetService<ConsoleCustomization>() is { Areas.Count: > 0 };
+        if (!hasModules)
+        {
+            app.UseStaticFiles();
+        }
+
         app.UseAuthentication();
+        if (hasModules)
+        {
+            // Module files are served only by MapStaticAssets below, after the access check and at their exact address.
+            // UseStaticFiles also accepts other spellings, such as a double slash or a Windows short name, which the
+            // check would not recognise. So does the fallback that MapStaticAssets adds to unpublished programs.
+            app.Configuration["ReloadStaticAssetsAtRuntime"] = "false";
+            app.UseMiddleware<ModuleAccessMiddleware>();
+        }
+
         app.UseAuthorization();
         app.MapStaticAssets();
         app.MapRazorPages();

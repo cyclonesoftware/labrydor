@@ -8,20 +8,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="..\Labrydor.Application\Labrydor.Application.csproj" />
-    <ProjectReference Include="..\Labrydor.Infrastructure\Labrydor.Infrastructure.csproj" />
-    <ProjectReference Include="..\Labrydor.Platform.Windows\Labrydor.Platform.Windows.csproj" />
-    <ProjectReference Include="..\Labrydor.Domain\Labrydor.Domain.csproj" />
-    <ProjectReference Include="..\Labrydor.PluginSdk\Labrydor.PluginSdk.csproj" />
-    <ProjectReference Include="..\Labrydor.LocalApi\Labrydor.LocalApi.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <InternalsVisibleTo Include="Labrydor.Agent.Tests" />
+    <ProjectReference Include="..\Labrydor.Hosting\Labrydor.Hosting.csproj" />
   </ItemGroup>
 </Project>

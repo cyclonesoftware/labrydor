@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <!-- A library, not a program: each program that includes the Agent calls LabrydorAgentHost from its own Program.cs. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Microsoft.AspNetCore.Builder" />
+    <Using Include="Microsoft.AspNetCore.Hosting" />
+    <Using Include="Microsoft.Extensions.Configuration" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Microsoft.Extensions.Hosting" />
+    <Using Include="Microsoft.Extensions.Logging" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Labrydor.Application\Labrydor.Application.csproj" />
+    <ProjectReference Include="..\Labrydor.Domain\Labrydor.Domain.csproj" />
+    <ProjectReference Include="..\Labrydor.Infrastructure\Labrydor.Infrastructure.csproj" />
+    <ProjectReference Include="..\Labrydor.LocalApi\Labrydor.LocalApi.csproj" />
+    <ProjectReference Include="..\Labrydor.Platform.Windows\Labrydor.Platform.Windows.csproj" />
+    <ProjectReference Include="..\Labrydor.PluginSdk\Labrydor.PluginSdk.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Labrydor.Agent.Tests" />
+  </ItemGroup>
+
+</Project>
