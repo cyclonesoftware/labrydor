@@ -5,6 +5,10 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
+// These tests hand bootstrap credentials to the host through process-wide environment variables, and each
+// class clears them on dispose. Running classes in parallel lets one clear another's before its host starts.
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
 namespace Labrydor.LocalApi.Tests;
 
 /// <summary>
