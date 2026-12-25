@@ -3,6 +3,9 @@
     <OutputName>Labrydor-Agent</OutputName>
     <OutputType>Package</OutputType>
     <Platform>x64</Platform>
+    <!-- ICE60 notes that some bundled runtime files carry a version but no language. It only affects MSI
+         repair decisions, and warnings are errors here. All other ICE checks stay enforced. -->
+    <SuppressIces>ICE60</SuppressIces>
     <ProductVersion Condition="'$(ProductVersion)' == ''">0.1.0</ProductVersion>
     <PublishDir Condition="'$(PublishDir)' == ''">$(MSBuildProjectDirectory)\..\..\artifacts\msi-staging\</PublishDir>
     <DefineConstants>PublishDir=$(PublishDir);ProductVersion=$(ProductVersion)</DefineConstants>

@@ -102,20 +102,25 @@ if ($LASTEXITCODE -ne 0) {
     throw "Failed to configure service recovery (sc.exe exit code $LASTEXITCODE)."
 }
 
-# The virtual service account exists only after the service is registered. Grant it the data directory.
+# The virtual service account exists only after the service is registered. Secrets use machine-scope DPAPI,
+# which any local user can decrypt, so stop inheriting ProgramData's read access for Users and allow only
+# SYSTEM, Administrators, and the service account.
 $acl = Get-Acl -LiteralPath $DataDirectory
-$rule = New-Object System.Security.AccessControl.FileSystemAccessRule(
-    $serviceIdentity,
-    'Modify',
-    'ContainerInherit,ObjectInherit',
-    'None',
-    'Allow')
-$acl.AddAccessRule($rule) | Out-Null
+$acl.SetAccessRuleProtection($true, $false)
+$grants = @(
+    @{ Identity = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-18'); Rights = 'FullControl' },
+    @{ Identity = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'); Rights = 'FullControl' },
+    @{ Identity = [System.Security.Principal.NTAccount]::new($serviceIdentity); Rights = 'Modify' }
+)
+foreach ($grant in $grants) {
+    $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
+        $grant.Identity, $grant.Rights, 'ContainerInherit,ObjectInherit', 'None', 'Allow')) | Out-Null
+}
 Set-Acl -LiteralPath $DataDirectory -AclObject $acl
 
 Write-Host "Installed service '$ServiceName'."
 Write-Host "Database path: $databasePath"
 Write-Host "Grant the service account read (and write where workflows require it) on watched folders."
-Write-Host "Bootstrap a console password with LABRYDOR_BOOTSTRAP_ADMIN_PASSWORD, then rotate it."
 Write-Host "Start it with: Start-Service $ServiceName"
 Write-Host "Open the local console at http://127.0.0.1:5075/console"
+Write-Host "Sign in as admin with the password in $(Join-Path $dataPath 'initial-admin-password.txt') (created on first start)."

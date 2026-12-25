@@ -54,9 +54,10 @@ The recommended way to install Labrydor on Windows 10/11 or Windows Server 2019+
 **What the installer configures:**
 
 - Installs self-contained binaries to `C:\Program Files\Labrydor\`.
-- Creates `C:\ProgramData\Labrydor\data\` and writes `appsettings.Production.json` pointing `Storage:DatabasePath` to `C:\ProgramData\Labrydor\data\labrydor-agent.db` (preserved across upgrades).
+- Creates `C:\ProgramData\Labrydor\data\`, accessible only to SYSTEM, Administrators, and the service account, and writes `appsettings.Production.json` pointing `Storage:DatabasePath` to `C:\ProgramData\Labrydor\data\labrydor-agent.db` (preserved across upgrades).
 - Registers the `LabrydorAgent` Windows service under the least-privilege virtual account `NT SERVICE\LabrydorAgent` with automatic restart recovery, and starts the service.
 - Grant `NT SERVICE\LabrydorAgent` read (and write where workflows modify files) on your watched and destination folders, then open `http://127.0.0.1:5075/console`.
+- Generates an initial `admin` password on first start. Read it from an elevated prompt in `C:\ProgramData\Labrydor\data\initial-admin-password.txt`; the file is deleted after you first sign in.
 
 ### Building the MSI Installer Locally
 

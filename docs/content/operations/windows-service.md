@@ -22,7 +22,7 @@ It hosts itself as a Windows service through `AddWindowsService`, so the same bu
 
 ### Option A: Windows MSI Installer (Recommended)
 
-Download `Labrydor-Agent-<version>-win-x64.msi` from the release page (or build it locally with `.\scripts\Build-LabrydorMsi.ps1 -Version 0.1.0`). Run the MSI as Administrator; it installs the self-contained Agent to `C:\Program Files\Labrydor\`, creates `C:\ProgramData\Labrydor\data\`, writes `appsettings.Production.json` (preserved on upgrades), grants `NT SERVICE\LabrydorAgent` access to `C:\ProgramData\Labrydor\`, registers `LabrydorAgent` with automatic failure recovery, and starts the service.
+Download `Labrydor-Agent-<version>-win-x64.msi` from the release page (or build it locally with `.\scripts\Build-LabrydorMsi.ps1 -Version 0.1.0`). Run the MSI as Administrator; it installs the self-contained Agent to `C:\Program Files\Labrydor\`, creates `C:\ProgramData\Labrydor\data\`, writes `appsettings.Production.json` (preserved on upgrades), restricts `C:\ProgramData\Labrydor\` to SYSTEM, Administrators, and `NT SERVICE\LabrydorAgent`, registers `LabrydorAgent` with automatic failure recovery, and starts the service.
 
 ### Option B: Manual Publish and Script Install
 
@@ -38,7 +38,7 @@ Download `Labrydor-Agent-<version>-win-x64.msi` from the release page (or build 
 .\scripts\Install-LabrydorAgent.ps1 -BinaryPath 'C:\Program Files\Labrydor\Labrydor.Agent.exe'
 ```
 
-3. Grant the service account access to the data directory and the folders you intend to watch.
+3. Grant the service account access to the folders you intend to watch. The script restricts the data directory to SYSTEM, Administrators, and the service account.
 4. Start the service:
 
 ```powershell
@@ -61,7 +61,7 @@ Get-CimInstance Win32_Service -Filter "Name='LabrydorAgent'" | Select-Object Nam
 
 Grant the account only what it needs:
 
-- **Data directory** (`C:\ProgramData\Labrydor`): read/write.
+- **Data directory** (`C:\ProgramData\Labrydor`): read/write. Do not give other users read access; it holds the encrypted secrets. Protect backups of it the same way.
 - **Watched folders**: read (and write only if workflows move/delete/rename within them).
 - **Workflow destinations**: read/write on the specific destination roots your workflow actions use.
 - **USN Change Journal**: requires volume-management/auditing privilege; under `NT SERVICE\LabrydorAgent`, `Automatic` mode falls back cleanly to `ReadDirectoryChangesW` and then polling.

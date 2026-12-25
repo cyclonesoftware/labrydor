@@ -10,7 +10,7 @@ weight: 2
 | --- | --- |
 | `Storage__DatabasePath` | Overrides `Storage:DatabasePath` (e.g., `$PWD\.labrydor-dev\labrydor-agent.db`). |
 | `LABRYDOR_BOOTSTRAP_ADMIN_TOKEN` | Provisions the initial `admin` Local API Bearer token on a database with no existing API tokens. |
-| `LABRYDOR_BOOTSTRAP_ADMIN_PASSWORD` | Provisions the initial `admin` Local Console password on a database with no existing console passwords. |
+| `LABRYDOR_BOOTSTRAP_ADMIN_PASSWORD` | Provisions the initial `admin` Local Console password on a database with no existing console passwords. When unset, the Agent generates one in `initial-admin-password.txt` beside the database. |
 | `DOTNET_ENVIRONMENT` / `ASPNETCORE_ENVIRONMENT` | Selects the environment-specific config file (`Development`, `Production`). |
 
 Any `appsettings.json` key can also be overridden with an environment variable by replacing `:` with `__` (double underscore), such as `Retention__Enabled=false` or `QueueProcessing__BatchSize=100`.
