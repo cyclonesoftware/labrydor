@@ -4,6 +4,19 @@ All notable changes to Labrydor core are documented in this file.
 
 This changelog follows the spirit of Keep a Changelog, but each dated section is treated as a release instead of using an Unreleased section.
 
+## 2026-12-24
+
+### Fixed
+
+- Fixed the CI failure in `LocalApiAuthTests.AdminTokenIsAccepted`: Local API test classes no longer run in parallel, so one class cannot clear another's bootstrap credential environment variables before its host starts.
+
+### Changed
+
+- Updated test tooling: `coverlet.collector` 10.1.1, `Microsoft.NET.Test.Sdk` 18.13.0, `xunit` 2.9.3, and `xunit.runner.visualstudio` 4.0.2.
+- Updated `SSH.NET` from 2026.0.0 to 2026.0.1.
+- Updated CI and release workflows to `actions/checkout@v7`, `actions/setup-dotnet@v6`, and `actions/upload-artifact@v7`.
+- Configured Dependabot to keep Microsoft runtime packages on the .NET 10 major version and to group related updates.
+
 ## 2026-12-21
 
 ### Changed
