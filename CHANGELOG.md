@@ -8,6 +8,7 @@ This changelog follows the spirit of Keep a Changelog, but each dated section is
 
 ### Fixed
 
+- Fixed the installer script tests failing in CI after every check passed: the mocked recovery failure left exit code 5 behind.
 - Fixed the MSI build, which failed on an ICE60 warning and then looked for the output in the wrong folder. CI now builds the MSI and runs the installer script tests.
 - Fixed new installs having no way to sign in: with no console account or bootstrap password, the Agent generates an `admin` password in `initial-admin-password.txt`, readable only by administrators and the Agent account and deleted after the first `admin` sign-in. The sign-in screen explains where to find it.
 - Fixed the Agent reporting version 1.0.0: release builds now carry the release version, and development builds report `0.1.0-dev`.

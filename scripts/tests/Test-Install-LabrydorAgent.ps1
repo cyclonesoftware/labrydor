@@ -83,4 +83,6 @@ $recoveryFailed = $false
 try { Test-InstallCase -ReturnedUser 'unused' -RecoveryExitCode 5 }
 catch { if ($_.Exception.Message -notlike '*Failed to configure service recovery*') { throw }; $recoveryFailed = $true }
 Assert-Equal $recoveryFailed $true 'Native recovery command failure must propagate'
+# The mocked sc.exe failure leaves a non-zero exit code that CI shells would report as a failed step.
+$global:LASTEXITCODE = 0
 Write-Host 'Passed: default identity, explicit identity/ACL, cancelled credentials, recovery failure.'
