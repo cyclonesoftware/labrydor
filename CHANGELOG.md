@@ -4,6 +4,16 @@ All notable changes to Labrydor core are documented in this file.
 
 This changelog follows the spirit of Keep a Changelog, but each dated section is treated as a release instead of using an Unreleased section.
 
+## 2026-12-25
+
+### Added
+
+- Added `Labrydor.Hosting`, a reusable Agent host: any .NET program can now run the complete Agent with `LabrydorAgentHost.RunAsync`. Host modules can add services, console pages, endpoints and menu links under `/console/{module ID}`, always behind console sign-in.
+
+### Changed
+
+- Moved the Agent's startup code from `Labrydor.Agent` to `Labrydor.Hosting`. The Agent behaves as before.
+
 ## 2026-12-24
 
 ### Fixed

@@ -1,4 +1,5 @@
 @using System.Security.Claims
+@using Labrydor.Application.Security
 @{
     string currentPath = Context.Request.Path.Value ?? string.Empty;
     bool IsActive(string href)
@@ -9,8 +10,13 @@
                 || string.Equals(currentPath, "/console/", StringComparison.OrdinalIgnoreCase);
         }
 
-        return currentPath.StartsWith(href, StringComparison.OrdinalIgnoreCase);
+        return Context.Request.Path.StartsWithSegments(href);
     }
+
+    ConsoleCustomization? customization = Context.RequestServices.GetService<ConsoleCustomization>();
+    ConsoleMenuLink[] moduleLinks = customization?.LinksFor(
+        ConsolePrincipal.FromClaims(User),
+        Context.RequestServices.GetRequiredService<LocalRequestAuthorizer>()).ToArray() ?? [];
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -27,7 +33,7 @@
             <a class="brand" href="/console">
                 <img class="brand-logo" src="/_content/Labrydor.LocalApi/labrydor-logo.png" alt="Labrydor" />
                 <div class="brand-text">
-                    <strong>Labrydor</strong>
+                    <strong>@(customization?.ProductName ?? "Labrydor")</strong>
                     <span>Local Agent</span>
                 </div>
             </a>
@@ -103,6 +109,22 @@
                     </a>
                 </div>
 
+                @if (moduleLinks.Length > 0)
+                {
+                    <div class="nav-group">
+                        <div class="nav-group-label">Modules</div>
+                        @foreach (ConsoleMenuLink link in moduleLinks)
+                        {
+                            <a class="@(link == customization!.ActiveLink(Context.Request.Path) ? "active" : null)" href="@link.Path">
+                                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M21 16V8l-9-5-9 5v8l9 5z" />
+                                    <polyline points="3 8 12 13 21 8" />
+                                </svg>
+                                <span>@link.Title</span>
+                            </a>
+                        }
+                    </div>
+                }
                 <div class="nav-group">
                     <div class="nav-group-label">System</div>
                     <a class="@(IsActive("/console/settings") ? "active" : null)" href="/console/settings">

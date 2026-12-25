@@ -121,6 +121,7 @@ dotnet test Labrydor.sln -c Release
 - `src/Labrydor.Infrastructure` — SQLite persistence, action executors, DPAPI secrets, and polling.
 - `src/Labrydor.Platform.Windows` — Windows USN Change Journal and `ReadDirectoryChangesW` monitors.
 - `src/Labrydor.LocalApi` — Local API endpoints and Razor Pages Local Console.
+- `src/Labrydor.Hosting` — Reusable Agent host: runs the Agent inside any program, with optional host modules ([guide](src/Labrydor.Hosting/README.md)).
 - `src/Labrydor.Agent` — Single deployable Windows Service / console host.
 - `src/Labrydor.PluginSdk` — Public extension and catalog contracts.
 - `installer/Labrydor.Installer` — WiX v5 MSI installer project.
