@@ -15,6 +15,8 @@ function Assert-Equal($Actual, $Expected, $Message) {
 function Test-InstallCase([string] $Account, [string] $ReturnedUser, [bool] $Cancel = $false, [int] $RecoveryExitCode = 0) {
     $script:createdCredential = $null
     $script:aclIdentity = $null
+    $script:aclGrants = @()
+    $script:aclProtected = $false
     $script:promptCount = 0
     $script:providedCredential = if ($Cancel) { $null } else {
         [pscredential]::new($ReturnedUser, (ConvertTo-SecureString 'test-only-password' -AsPlainText -Force))
@@ -39,9 +41,14 @@ function Test-InstallCase([string] $Account, [string] $ReturnedUser, [bool] $Can
         $acl | Add-Member -MemberType ScriptMethod -Name AddAccessRule -Value {
             param($rule)
             $script:aclIdentity = $rule.IdentityReference.Value
+            $script:aclGrants += $rule.IdentityReference.Value
             if (($rule.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::Modify) -eq 0) {
                 throw 'Data directory requires Modify access'
             }
+        }
+        $acl | Add-Member -MemberType ScriptMethod -Name SetAccessRuleProtection -Value {
+            param($isProtected, $preserveInheritance)
+            $script:aclProtected = $isProtected -and -not $preserveInheritance
         }
         return $acl
     }
@@ -58,6 +65,8 @@ Assert-Equal $script:createdCredential.UserName 'NT SERVICE\LabrydorAgent' 'Defa
 Assert-Equal $script:createdCredential.Password.Length 0 'Virtual accounts must not prompt for or carry a password'
 Assert-Equal $script:aclIdentity 'NT SERVICE\LabrydorAgent' 'ACL identity must match service identity'
 Assert-Equal $script:promptCount 0 'Default installation must not prompt'
+Assert-Equal $script:aclProtected $true 'Data directory must not inherit ProgramData access for Users'
+Assert-Equal ($script:aclGrants -join ',') 'S-1-5-18,S-1-5-32-544,NT SERVICE\LabrydorAgent' 'Only SYSTEM, Administrators, and the service may access data'
 
 Test-InstallCase -Account 'DOMAIN\requested' -ReturnedUser 'DOMAIN\selected'
 Assert-Equal $script:createdCredential.UserName 'DOMAIN\selected' 'Explicit credential must be used'
@@ -74,4 +83,6 @@ $recoveryFailed = $false
 try { Test-InstallCase -ReturnedUser 'unused' -RecoveryExitCode 5 }
 catch { if ($_.Exception.Message -notlike '*Failed to configure service recovery*') { throw }; $recoveryFailed = $true }
 Assert-Equal $recoveryFailed $true 'Native recovery command failure must propagate'
+# The mocked sc.exe failure leaves a non-zero exit code that CI shells would report as a failed step.
+$global:LASTEXITCODE = 0
 Write-Host 'Passed: default identity, explicit identity/ACL, cancelled credentials, recovery failure.'

@@ -216,6 +216,7 @@ builder.Services.AddSingleton<IExecutionHistoryReader>(sp => sp.GetRequiredServi
 builder.Services.AddSingleton<LocalDiagnosticsService>();
 builder.Services.AddOpenApi();
 builder.Services.AddLabrydorLocalConsole();
+builder.Services.AddSingleton(_ => new InitialAdminPasswordFile(ResolveDatabasePath()));
 
 DataRetentionOptions retentionOptions = new();
 builder.Configuration.GetSection("Retention").Bind(retentionOptions);

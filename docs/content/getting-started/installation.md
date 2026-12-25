@@ -18,9 +18,24 @@ msiexec /i Labrydor-Agent-0.1.0-beta.1-win-x64.msi /qn
 **What the installer configures:**
 
 - Installs self-contained binaries to `C:\Program Files\Labrydor\`.
-- Creates `C:\ProgramData\Labrydor\data\` and writes `appsettings.Production.json` pointing `Storage:DatabasePath` to `C:\ProgramData\Labrydor\data\labrydor-agent.db` (preserved across upgrades).
+- Creates `C:\ProgramData\Labrydor\data\`, accessible only to SYSTEM, Administrators, and the service account, and writes `appsettings.Production.json` pointing `Storage:DatabasePath` to `C:\ProgramData\Labrydor\data\labrydor-agent.db` (preserved across upgrades).
 - Registers the `LabrydorAgent` Windows service under the least-privilege virtual account `NT SERVICE\LabrydorAgent` with automatic restart recovery, and starts the service.
 - Grant `NT SERVICE\LabrydorAgent` read (and write where workflows modify files) on your watched and destination folders, then open `http://127.0.0.1:5075/console`.
+
+### First sign-in
+
+A new install has no console account, so the Agent generates one the first time it starts.
+
+1. From an **elevated** PowerShell prompt, read the initial password:
+
+```powershell
+Get-Content 'C:\ProgramData\Labrydor\data\initial-admin-password.txt'
+```
+
+2. Open `http://127.0.0.1:5075/console` and sign in as `admin`.
+3. Save the password. The file is deleted after the first successful `admin` sign-in.
+
+To choose your own password, or if you lose this one, use [offline password recovery]({{< relref "/console/login" >}}#recovering-a-forgotten-admin-password).
 
 ### Building the MSI Installer Locally
 

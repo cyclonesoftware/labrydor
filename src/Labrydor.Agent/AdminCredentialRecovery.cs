@@ -1,6 +1,7 @@
 using System.Text;
 using Labrydor.Application.Security;
 using Labrydor.Infrastructure.Persistence;
+using Labrydor.LocalApi.Console;
 
 namespace Labrydor.Agent;
 
@@ -20,6 +21,7 @@ internal static class AdminCredentialRecovery
         await credentials.RemoveAsync("admin", "local-recovery", cancellationToken).ConfigureAwait(false);
         await credentials.SetConsolePasswordAsync("admin", password, LocalRole.Admin, "local-recovery", cancellationToken)
             .ConfigureAwait(false);
+        new InitialAdminPasswordFile(databasePath).Delete();
     }
 
     internal static string ReadPassword()

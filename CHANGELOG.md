@@ -8,10 +8,19 @@ This changelog follows the spirit of Keep a Changelog, but each dated section is
 
 ### Fixed
 
+- Fixed the installer script tests failing in CI after every check passed: the mocked recovery failure left exit code 5 behind.
+- Fixed the MSI build, which failed on an ICE60 warning and then looked for the output in the wrong folder. CI now builds the MSI and runs the installer script tests.
+- Fixed new installs having no way to sign in: with no console account or bootstrap password, the Agent generates an `admin` password in `initial-admin-password.txt`, readable only by administrators and the Agent account and deleted after the first `admin` sign-in. The sign-in screen explains where to find it.
+- Fixed the Agent reporting version 1.0.0: release builds now carry the release version, and development builds report `0.1.0-dev`.
 - Fixed the CI failure in `LocalApiAuthTests.AdminTokenIsAccepted`: Local API test classes no longer run in parallel, so one class cannot clear another's bootstrap credential environment variables before its host starts.
+
+### Security
+
+- Restricted `C:\ProgramData\Labrydor` to SYSTEM, Administrators, and the service account in the MSI and install script. It previously inherited read access for all local users, who could have copied the database and decrypted its machine-scope secrets.
 
 ### Changed
 
+- Blurred the computer name in all documentation screenshots.
 - Updated test tooling: `coverlet.collector` 10.1.1, `Microsoft.NET.Test.Sdk` 18.13.0, `xunit` 2.9.3, and `xunit.runner.visualstudio` 4.0.2.
 - Updated `SSH.NET` from 2026.0.0 to 2026.0.1.
 - Updated CI and release workflows to `actions/checkout@v7`, `actions/setup-dotnet@v6`, and `actions/upload-artifact@v7`.

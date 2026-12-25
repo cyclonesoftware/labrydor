@@ -72,12 +72,16 @@
             KeyPath="yes" />
     </Component>
 
+    <!-- Secrets use machine-scope DPAPI, which any local user can decrypt, so the data folder's access list
+         is the real boundary. Replace the inherited ProgramData permissions (Users can read) with SYSTEM,
+         Administrators, and NT SERVICE\LabrydorAgent only. The last SID is derived from the service name
+         (sc.exe showsid LabrydorAgent) and is the same on every machine. -->
     <Component Id="ProgramDataComponent" Directory="PROGRAMDATA_LABRYDOR" Guid="C48F2D19-7E3A-4C91-9A5E-1D7B6E304F2C">
       <CreateFolder Directory="PROGRAMDATA_LABRYDOR">
-        <util:PermissionEx User="NT SERVICE\LabrydorAgent" GenericAll="yes" />
+        <PermissionEx Sddl="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;S-1-5-80-1545953630-1307764831-1952911599-2801967123-2045619107)" />
       </CreateFolder>
       <CreateFolder Directory="PROGRAMDATA_LABRYDOR_DATA">
-        <util:PermissionEx User="NT SERVICE\LabrydorAgent" GenericAll="yes" />
+        <PermissionEx Sddl="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;S-1-5-80-1545953630-1307764831-1952911599-2801967123-2045619107)" />
       </CreateFolder>
     </Component>
   </Package>

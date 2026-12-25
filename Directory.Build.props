@@ -1,5 +1,8 @@
 <Project>
   <PropertyGroup>
+    <!-- Development default. Release packaging passes the tag version with -p:Version. -->
+    <VersionPrefix>0.1.0</VersionPrefix>
+    <VersionSuffix>dev</VersionSuffix>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

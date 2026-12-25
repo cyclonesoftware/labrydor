@@ -8,7 +8,8 @@
     and builds installer\Labrydor.Installer\Labrydor.Installer.wixproj into a signed-ready .msi.
 
 .PARAMETER Version
-    Three-part numeric MSI version (for example "0.1.0" or "0.1.0.1"). Defaults to "0.1.0".
+    Release version, optionally with a "v" prefix or pre-release suffix (for example "0.1.0-beta.1").
+    The Agent reports the full version; the MSI itself uses the numeric part. Defaults to "0.1.0".
 
 .PARAMETER OutputDirectory
     Directory that receives the final .msi file. Defaults to core\artifacts\installer.
@@ -29,7 +30,8 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # Strip any pre-release suffix (e.g. "0.1.0-beta.1" -> "0.1.0") because MSI ProductVersion must be numeric.
-$msiVersion = ($Version -replace '^v', '') -replace '-.*$', ''
+$Version = $Version -replace '^v', ''
+$msiVersion = $Version -replace '-.*$', ''
 if ($msiVersion -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {
     throw "MSI version '$Version' (normalized '$msiVersion') must start with major.minor.patch."
 }
@@ -50,6 +52,7 @@ New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
     -r $Runtime `
     --self-contained true `
     -p:PublishSingleFile=false `
+    "-p:Version=$Version" `
     -o $stagingDir
 if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish failed with exit code $LASTEXITCODE."
@@ -75,14 +78,13 @@ if ($LASTEXITCODE -ne 0) {
     throw "WiX MSI build failed with exit code $LASTEXITCODE."
 }
 
-$builtMsi = Get-ChildItem -Path (Join-Path $coreRoot 'installer\Labrydor.Installer\bin\Release') -Recurse -Filter '*.msi' |
-    Select-Object -First 1
-if ($null -eq $builtMsi) {
-    throw 'MSI build succeeded but no .msi output was found.'
+$builtMsi = Join-Path $coreRoot 'installer\Labrydor.Installer\bin\x64\Release\Labrydor-Agent.msi'
+if (-not (Test-Path -LiteralPath $builtMsi)) {
+    throw "MSI build succeeded but '$builtMsi' was not found."
 }
 
 $targetName = "Labrydor-Agent-$Version-$Runtime.msi"
 $destination = Join-Path $OutputDirectory $targetName
-Copy-Item -LiteralPath $builtMsi.FullName -Destination $destination -Force
+Copy-Item -LiteralPath $builtMsi -Destination $destination -Force
 
 Write-Host "Built MSI installer: $destination"

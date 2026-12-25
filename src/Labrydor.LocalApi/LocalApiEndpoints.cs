@@ -15,6 +15,7 @@ using Labrydor.Domain.Nodes;
 using Labrydor.Domain.Watches;
 using Labrydor.Infrastructure.Persistence;
 using Labrydor.Infrastructure.Security;
+using Labrydor.LocalApi.Console;
 using Labrydor.LocalApi.Contracts;
 
 namespace Labrydor.LocalApi;
@@ -383,9 +384,19 @@ public static class LocalApiEndpoints
                 CancellationToken.None);
         }
 
-        if (!existing.Any(credential => credential.Kind == LocalCredentialKind.ConsolePassword)
-            && !string.IsNullOrWhiteSpace(bootstrapPassword))
+        if (!existing.Any(credential => credential.Kind == LocalCredentialKind.ConsolePassword))
         {
+            if (string.IsNullOrWhiteSpace(bootstrapPassword))
+            {
+                // Without an account nobody can sign in. Write the file before storing the credential: if the
+                // process stops in between, the next start generates a new pair instead of locking everyone out.
+                InitialAdminPasswordFile initialPassword = app.Services.GetRequiredService<InitialAdminPasswordFile>();
+                bootstrapPassword = initialPassword.Create();
+                app.Logger.LogWarning(
+                    "No console account exists. Generated an initial password for 'admin' in {InitialPasswordPath}; it is removed after the first admin sign-in.",
+                    initialPassword.FilePath);
+            }
+
             LocalCredentialService credentialService = app.Services.GetRequiredService<LocalCredentialService>();
             await credentialService.SetConsolePasswordAsync(
                 "admin",

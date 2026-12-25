@@ -16,6 +16,14 @@
     {
         <div class="message error">@Model.Message</div>
     }
+    @if (Model.ShowInitialPasswordHint)
+    {
+        <div class="message">
+            <strong>First sign-in?</strong> Sign in as <code>admin</code> with the password in
+            <code>@Labrydor.LocalApi.Console.InitialAdminPasswordFile.FileName</code>, in the Agent's data folder. Only an
+            administrator of this computer can open it. Save the password: the file is deleted after you sign in.
+        </div>
+    }
     <form method="post" class="stack">
         <input type="hidden" asp-for="ReturnUrl" />
         <label>

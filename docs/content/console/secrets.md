@@ -11,7 +11,7 @@ The **Secrets** screen (`/console/secrets`) manages named credentials used by ne
 ## Security Model
 
 - **Holder, not issuer**: Labrydor stores working copies of external credentials entered by an operator.
-- **Windows DPAPI (machine scope)**: Secret values are encrypted at rest using Windows DPAPI (`DataProtectionScope.LocalMachine`) in the Agent's SQLite database.
+- **Windows DPAPI (machine scope)**: Secret values are encrypted at rest using Windows DPAPI (`DataProtectionScope.LocalMachine`) in the Agent's SQLite database. Machine scope means any process on the computer that can read the database could decrypt them, so keep the data folder restricted to SYSTEM, Administrators, and the service account. The MSI and install script set this up.
 - **Decrypt only at execution time**: Secret values are never displayed in the Local Console, returned by the Local API, included in browser drafts, or written to logs or action results.
 - **Reference syntax**: In workflow actions, reference a stored secret by name using `secret://<name>` (for example, `secret://webhook-api-key`).
 

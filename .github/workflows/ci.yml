@@ -53,6 +53,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "dotnet list package failed." }
           if ($report -match 'has the following vulnerable packages') { throw "Vulnerable packages found." }
 
+      # Release tags run these scripts; exercise them here so packaging cannot break unnoticed.
+      - name: Installer script tests
+        shell: pwsh
+        run: .\scripts\tests\Test-Install-LabrydorAgent.ps1
+
+      - name: Build MSI installer
+        shell: pwsh
+        run: .\scripts\Build-LabrydorMsi.ps1 -Version 0.1.0-ci
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7
