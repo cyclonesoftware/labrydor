@@ -1,3 +1,4 @@
+using Labrydor.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
 
 namespace Labrydor.Soak;
@@ -17,9 +18,7 @@ internal static class DatabaseAudit
     public static Dictionary<string, Dictionary<string, long>> Read(string databasePath)
     {
         Dictionary<string, Dictionary<string, long>> result = new();
-        SqliteConnectionStringBuilder builder = new() { DataSource = databasePath, Mode = SqliteOpenMode.ReadOnly, Pooling = false };
-        using SqliteConnection connection = new(builder.ToString());
-        connection.Open();
+        using SqliteConnection connection = AgentDatabaseReader.Open(databasePath);
 
         result["workflow_executions"] = CountByStatus(connection, "workflow_executions", ExecutionStatusNames);
         result["action_executions"] = CountByStatus(connection, "action_executions", ExecutionStatusNames);

@@ -185,7 +185,7 @@ public sealed class RawEventRecoveryTests : IDisposable
 
     private async Task ExecuteSql(string sql)
     {
-        await using SqliteConnection connection = new($"Data Source={Database}");
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(Database);
         await connection.OpenAsync(_ct);
         await using SqliteCommand command = connection.CreateCommand();
         command.CommandText = sql;

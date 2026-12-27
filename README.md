@@ -34,6 +34,7 @@
 - **Security & Local Operations**
   - In-process **Local Console** (`/console`) with guided workflow authoring, live test confirmation, watch control, history traces, health, diagnostics, and audit views.
   - Authenticated **Local API** (`/api/*`) with PBKDF2-SHA256 credential hashing and role-based permissions.
+  - **Encrypted database** (AES-256) with a key protected by Windows. See [database encryption](docs/content/operations/database-encryption.md).
   - **Windows DPAPI** (machine-scope) encrypted secret storage using `secret://` references that are decrypted only at action-execution time and redacted from logs and results.
 - **Extensible Architecture**
   - Public `Labrydor.PluginSdk` contracts for custom actions, monitors, and secret store providers.
@@ -162,7 +163,7 @@ hugo server
 
 Labrydor Core is a single-system Agent. Read [limitations](docs/content/operations/limitations.md) before production use:
 
-- Secrets are encrypted with Windows DPAPI (machine scope) and must be re-entered if a database is restored to another machine.
+- The database is encrypted with a key that only works on the computer where it was made. A backup cannot be opened on another computer.
 - External exactly-once delivery for HTTP, SMTP, SFTP, and log actions depends on receivers honoring the attempt idempotency token.
 - Process, PowerShell, and CMD actions suppress automatic replay after effect start to avoid blind duplicates.
 - History and audit records expire according to the configured retention policy.

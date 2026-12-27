@@ -20,7 +20,9 @@ public sealed class SqliteLocalNetworkSettingsStore : ILocalNetworkSettingsStore
 
     public static LocalNetworkBindingSettings TryReadOrDefault(string databasePath)
     {
-        if (string.IsNullOrWhiteSpace(databasePath) || !File.Exists(databasePath))
+        // This runs before the Agent owns the database. A database that cannot be opened gives the defaults here, and
+        // stops the Agent later, when it prepares the database.
+        if (string.IsNullOrWhiteSpace(databasePath) || !AgentDatabaseEncryption.CanOpen(databasePath))
         {
             return new LocalNetworkBindingSettings(false, false, 5075);
         }

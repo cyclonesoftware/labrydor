@@ -61,7 +61,7 @@ Get-CimInstance Win32_Service -Filter "Name='LabrydorAgent'" | Select-Object Nam
 
 Grant the account only what it needs:
 
-- **Data directory** (`C:\ProgramData\Labrydor`): read/write. Do not give other users read access; it holds the encrypted secrets. Protect backups of it the same way.
+- **Data directory** (`C:\ProgramData\Labrydor`): read/write. Do not give other users read access; it holds the encrypted database and its key. Protect backups of it the same way.
 - **Watched folders**: read (and write only if workflows move/delete/rename within them).
 - **Workflow destinations**: read/write on the specific destination roots your workflow actions use.
 - **USN Change Journal**: requires volume-management/auditing privilege; under `NT SERVICE\LabrydorAgent`, `Automatic` mode falls back cleanly to `ReadDirectoryChangesW` and then polling.
@@ -72,7 +72,8 @@ Grant the account only what it needs:
 ```text
 C:\ProgramData\Labrydor\
   data\
-    labrydor-agent.db        SQLite database (events, workflows, reconciliation, secrets, credentials)
+    labrydor-agent.db        encrypted SQLite database (events, workflows, reconciliation, secrets, credentials)
+    labrydor-agent.db.key    database key, protected by Windows for this computer
     labrydor-agent.db-wal    write-ahead log (present while running)
     labrydor-agent.db-shm    shared-memory index (present while running)
   logs\                      optional file logs
@@ -93,7 +94,7 @@ Get-WinEvent -ProviderName 'LabrydorAgent' -MaxEvents 50
 
 | Symptom | Check |
 | --- | --- |
-| Service will not start | Event Log source `LabrydorAgent`; verify `DatabasePath` is writable by the service account. |
+| Service will not start | Event Log source `LabrydorAgent`; verify `DatabasePath` is writable by the service account. If the database cannot be opened, see [Database Encryption]({{< relref "/operations/database-encryption" >}}). |
 | Database migration error | Ensure the data directory is writable and not on a network share; confirm schema version is not newer than the installed build. |
 | Watches report reconciliation | Expected after a continuity gap; persistent failures usually mean the watch root is unavailable to the service account. |
 | USN monitoring not used | The account may lack journal access; the Agent falls back to `ReadDirectoryChangesW`/polling. |
@@ -101,12 +102,14 @@ Get-WinEvent -ProviderName 'LabrydorAgent' -MaxEvents 50
 
 ## Backup, Restore, and Upgrading
 
-Stop the service briefly, copy `labrydor-agent.db` **and** its `-wal` and `-shm` sidecar files together, plus `appsettings.Production.json`:
+Stop the service briefly, copy `labrydor-agent.db` **and** its `.key`, `-wal` and `-shm` files together, plus `appsettings.Production.json`:
 
 ```powershell
 Stop-Service LabrydorAgent
 Copy-Item C:\ProgramData\Labrydor\data\labrydor-agent.db* C:\Backups\Labrydor\ -Force
 Start-Service LabrydorAgent
 ```
+
+A backup can only be opened on the computer where it was made. See [Database Encryption]({{< relref "/operations/database-encryption" >}}).
 
 Upgrades apply pending schema migrations forward automatically on first start. Downgrades are not supported once a newer schema migration has been applied; restore a pre-upgrade backup to roll back.

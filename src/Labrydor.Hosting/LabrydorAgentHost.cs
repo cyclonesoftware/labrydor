@@ -60,13 +60,25 @@ public static class LabrydorAgentHost
         }
 
         using AgentDatabaseOwnership databaseOwnership = acquiredOwnership;
-        if (resetAdminPassword)
+        try
         {
-            await ResetAdminPasswordAsync(app, databasePath);
-            return 0;
+            if (resetAdminPassword)
+            {
+                await ResetAdminPasswordAsync(app, databasePath);
+                return 0;
+            }
+
+            await LocalApiEndpoints.InitializeLocalApiAsync(app, databasePath);
+        }
+        catch (AgentDatabaseUnreadableException exception)
+        {
+            // A service has no console, so the event log needs the message too.
+            app.Logger.LogCritical("{Message}", exception.Message);
+            Console.Error.WriteLine(exception.Message);
+            await app.DisposeAsync();
+            return 1;
         }
 
-        await LocalApiEndpoints.InitializeLocalApiAsync(app, databasePath);
         app.UseLabrydorNetworkBindingGuard();
         app.MapLabrydorLocalApi();
         app.MapLabrydorLocalConsole();

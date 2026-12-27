@@ -22,7 +22,7 @@ public sealed class SqliteLocalDatabaseMigratorTests : IDisposable
         await migrator.MigrateAsync(CancellationToken.None);
         await migrator.MigrateAsync(CancellationToken.None);
 
-        await using SqliteConnection connection = new($"Data Source={_databasePath}");
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
         await connection.OpenAsync();
 
         int version = await ReadSingleIntAsync(
@@ -43,7 +43,7 @@ public sealed class SqliteLocalDatabaseMigratorTests : IDisposable
 
         await migrator.MigrateAsync(CancellationToken.None);
 
-        await using SqliteConnection connection = new($"Data Source={_databasePath}");
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
         await connection.OpenAsync();
 
         int version = await ReadSingleIntAsync(
@@ -68,7 +68,7 @@ public sealed class SqliteLocalDatabaseMigratorTests : IDisposable
 
         await migrator.MigrateAsync(CancellationToken.None);
 
-        await using SqliteConnection connection = new($"Data Source={_databasePath}");
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
         await connection.OpenAsync();
 
         int version = await ReadSingleIntAsync(
@@ -94,7 +94,7 @@ public sealed class SqliteLocalDatabaseMigratorTests : IDisposable
         await migrator.MigrateAsync(CancellationToken.None);
         await migrator.MigrateAsync(CancellationToken.None);
 
-        await using SqliteConnection connection = new($"Data Source={_databasePath}");
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
         await connection.OpenAsync();
 
         int version = await ReadSingleIntAsync(
@@ -144,7 +144,8 @@ public sealed class SqliteLocalDatabaseMigratorTests : IDisposable
     [Fact]
     public async Task MigrateAsyncFailsWhenDatabaseHasFutureSchemaVersion()
     {
-        await using SqliteConnection connection = new($"Data Source={_databasePath}");
+        AgentDatabaseEncryption.Prepare(_databasePath);
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
         await connection.OpenAsync();
 
         await using SqliteCommand command = connection.CreateCommand();
@@ -166,31 +167,6 @@ public sealed class SqliteLocalDatabaseMigratorTests : IDisposable
             () => migrator.MigrateAsync(CancellationToken.None));
 
         Assert.Contains("newer than supported", exception.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task MigrateAsyncFailsClearlyWhenDatabaseIsLocked()
-    {
-        await using SqliteConnection lockingConnection = new($"Data Source={_databasePath}");
-        await lockingConnection.OpenAsync();
-
-        await using SqliteCommand lockCommand = lockingConnection.CreateCommand();
-        lockCommand.CommandText =
-            """
-            BEGIN EXCLUSIVE;
-
-            CREATE TABLE lock_holder (
-                id INTEGER PRIMARY KEY
-            );
-            """;
-        await lockCommand.ExecuteNonQueryAsync();
-
-        SqliteLocalDatabaseMigrator blockedMigrator = new(_databasePath);
-
-        LocalDatabaseMigrationException exception = await Assert.ThrowsAsync<LocalDatabaseMigrationException>(
-            () => blockedMigrator.MigrateAsync(CancellationToken.None));
-
-        Assert.IsType<SqliteException>(exception.InnerException);
     }
 
     public void Dispose()

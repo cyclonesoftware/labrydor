@@ -83,7 +83,7 @@ public sealed class SqlitePollingSnapshotStoreTests : IDisposable
         WatchId watchId = WatchId.New();
 
         // Simulate a snapshot written by a newer/older shape than the current format version.
-        await using SqliteConnection connection = new($"Data Source={_databasePath}");
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
         await connection.OpenAsync();
         await using SqliteCommand command = connection.CreateCommand();
         command.CommandText =

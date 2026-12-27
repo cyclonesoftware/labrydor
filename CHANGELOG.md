@@ -4,6 +4,20 @@ All notable changes to Labrydor core are documented in this file.
 
 This changelog follows the spirit of Keep a Changelog, but each dated section is treated as a release instead of using an Unreleased section.
 
+## 2026-12-26
+
+### Added
+
+- Encrypted the Agent database, including its write-ahead log. The Agent creates a random key on first start and stores it beside the database, protected by Windows for that computer. When the database and key do not belong together, the Agent stops and changes nothing.
+- Added `AgentDatabaseReader`, which opens an Agent database read-only for tools on the same computer.
+
+### Changed
+
+- **Breaking:** the Agent no longer opens unencrypted databases from earlier development builds, and does not convert them. Move the old database away to start with a new one.
+- A database backup can no longer be opened on another computer. Back up the `.key` file together with the database.
+- Replaced `Microsoft.Data.Sqlite` 10.0.16 with `Microsoft.Data.Sqlite.Core` 11.0.1 and `SQLite3MC.PCLRaw.bundle` 2.8.0.
+- The warning for a failed action no longer contains the file path or error text, because a service writes warnings to the Windows Event Log. Both are in an *Information* message and in the console history.
+
 ## 2026-12-25
 
 ### Added

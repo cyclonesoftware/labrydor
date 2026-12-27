@@ -75,7 +75,7 @@ public sealed class SqliteHistoryRetentionStoreTests : IDisposable
         bool vacuumed = await store.MaintainStorageAsync(Now, 100, CancellationToken.None);
         RetentionSnapshot snapshot = await store.GetSnapshotAsync(CancellationToken.None);
 
-        await using SqliteConnection connection = new($"Data Source={_databasePath}");
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
         await connection.OpenAsync();
         await using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "PRAGMA auto_vacuum;";
@@ -147,7 +147,7 @@ public sealed class SqliteHistoryRetentionStoreTests : IDisposable
 
     private async Task ExecuteAsync(string sql, params (string Name, object Value)[] parameters)
     {
-        await using SqliteConnection connection = new($"Data Source={_databasePath};Foreign Keys=True");
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
         await connection.OpenAsync();
         await using SqliteCommand command = connection.CreateCommand();
         command.CommandText = sql;
