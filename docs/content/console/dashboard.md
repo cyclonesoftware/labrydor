@@ -10,7 +10,7 @@ The **Dashboard** (`/console`) is the landing screen after signing in. It gives 
 
 ## Screen Elements
 
-- **Top bar**: Displays the `Single Agent` scope badge, the local machine name, the signed-in user and role, and the **Sign out** button.
+- **Top bar**: Displays the `Single Agent` scope badge, the local machine name, the signed-in user and role, and the **Change password** and **Sign out** buttons.
 - **Summary cards**:
   - **Agent Health**: Current overall health status (`Healthy`, `Warning`, `Degraded`, `Failed`, etc.) with a link to detailed health contributors.
   - **Active Configuration**: Current active configuration version number and counts of configured watches and workflows.

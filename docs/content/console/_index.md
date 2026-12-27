@@ -11,4 +11,4 @@ The left navigation groups screens into four operational areas:
 - **Overview**: [Dashboard]({{< relref "/console/dashboard" >}})
 - **Automation**: [Workflows]({{< relref "/console/workflows" >}}), [Watches]({{< relref "/console/watches" >}}), [Secrets]({{< relref "/console/secrets" >}})
 - **Operations**: [History]({{< relref "/console/history" >}}), [Health]({{< relref "/console/health" >}}), [Audit]({{< relref "/console/audit" >}}), [Diagnostics]({{< relref "/console/diagnostics" >}})
-- **System**: [Settings]({{< relref "/console/settings" >}})
+- **System**: [Settings]({{< relref "/console/settings" >}}), [Users]({{< relref "/console/users" >}}) (administrators only)

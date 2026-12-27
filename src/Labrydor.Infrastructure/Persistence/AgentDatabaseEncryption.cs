@@ -10,7 +10,7 @@ namespace Labrydor.Infrastructure.Persistence;
 internal static class AgentDatabaseEncryption
 {
     internal const string Advice =
-        "The database can only be opened with its own key file, on the computer where it was created. Restore the matching "
+        "Without a recovery key, the database only opens with its own key file, on the computer where it was created. Restore the matching "
         + "database and key file from a backup of this computer, or move both away to start with a new database. Nothing was changed.";
 
     private const int NotADatabase = 26;
@@ -58,6 +58,20 @@ internal static class AgentDatabaseEncryption
         }
 
         Keys[path] = key;
+    }
+
+    /// <summary>Makes a database from another computer usable on this one. The Agent must own the database.</summary>
+    /// <exception cref="AgentDatabaseUnreadableException">Recovery is not possible. Nothing was changed.</exception>
+    internal static void Recover(string databasePath, DatabaseRecoveryKey? recoveryKey)
+    {
+        string path = Path.GetFullPath(databasePath);
+        if (new FileInfo(path) is { Exists: false } or { Length: 0 })
+        {
+            throw new AgentDatabaseUnreadableException(
+                $"There is no database at '{path}'. Check Storage:DatabasePath. Nothing was changed.");
+        }
+
+        AgentDatabaseKeyFile.Recover(path, recoveryKey, key => !IsPlain(path) && Opens(path, key));
     }
 
     /// <summary>Whether an existing database can be opened. Changes nothing.</summary>

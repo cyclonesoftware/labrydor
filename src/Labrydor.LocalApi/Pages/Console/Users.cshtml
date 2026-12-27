@@ -1,0 +1,104 @@
+@page "/console/users"
+@using Labrydor.Application.Security
+@model Labrydor.LocalApi.Pages.Console.UsersModel
+@{
+    ViewData["Title"] = "Users";
+}
+
+<h1>Users</h1>
+<p class="muted">People who can sign in to this console. Changing a user signs them out.</p>
+@if (Model.Message is not null)
+{
+    <div class="message" style="margin-bottom:16px">@Model.Message</div>
+}
+@if (Model.ErrorMessage is not null)
+{
+    <div class="message error" style="margin-bottom:16px">@Model.ErrorMessage</div>
+}
+
+<div class="panel" style="margin-bottom:16px">
+    <table>
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Role</th>
+                <th>New password</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (LocalCredential user in Model.Users)
+            {
+                <tr>
+                    <td>@user.Name</td>
+                    @if (user.Name == Model.Principal?.Name)
+                    {
+                        <td>@user.Role</td>
+                        <td><a href="/console/password">Change your password</a></td>
+                        <td class="muted">You</td>
+                    }
+                    else
+                    {
+                        <td>
+                            <form method="post" asp-page-handler="Role" class="row" style="flex-wrap:nowrap">
+                                <input type="hidden" name="name" value="@user.Name" />
+                                <select name="role" aria-label="Role of @user.Name">
+                                    @foreach (LocalRole role in Enum.GetValues<LocalRole>())
+                                    {
+                                        <option value="@role" selected="@(role == user.Role)">@role</option>
+                                    }
+                                </select>
+                                <button type="submit">Save</button>
+                            </form>
+                        </td>
+                        <td>
+                            <form method="post" asp-page-handler="Password" class="row" style="flex-wrap:nowrap">
+                                <input type="hidden" name="name" value="@user.Name" />
+                                <input name="password" type="password" autocomplete="new-password" required minlength="@LocalUserService.MinimumPasswordLength" aria-label="New password for @user.Name" />
+                                <button type="submit">Set</button>
+                            </form>
+                        </td>
+                        <td>
+                            <form method="post" asp-page-handler="Remove" onsubmit="return confirm('Remove this user and any API token with the same name?')">
+                                <input type="hidden" name="name" value="@user.Name" />
+                                <button type="submit">Remove</button>
+                            </form>
+                        </td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+<div class="grid">
+    <form method="post" asp-page-handler="Add" class="panel stack">
+        <h2>Add User</h2>
+        <label>
+            Name
+            <input name="name" value="@Model.EnteredName" autocomplete="off" required maxlength="@LocalUserService.MaximumNameLength" />
+        </label>
+        <label>
+            Role
+            <select name="role">
+                @foreach (LocalRole role in Enum.GetValues<LocalRole>().Reverse())
+                {
+                    <option value="@role" selected="@(role == Model.EnteredRole)">@role</option>
+                }
+            </select>
+        </label>
+        <label>
+            Password (at least @LocalUserService.MinimumPasswordLength characters)
+            <input name="password" type="password" autocomplete="new-password" required minlength="@LocalUserService.MinimumPasswordLength" />
+        </label>
+        <button class="primary" type="submit">Add user</button>
+        <p class="muted">Give the password to the user, who can change it after signing in.</p>
+    </form>
+    <div class="panel">
+        <h2>Roles</h2>
+        <p><strong>Admin:</strong> everything, including users and secrets.</p>
+        <p><strong>Operator:</strong> edits, pauses and resumes watches and workflows. No users, secrets or audit log.</p>
+        <p><strong>Auditor:</strong> views everything except secrets, including the audit log. Changes nothing.</p>
+        <p><strong>ReadOnly:</strong> views health, history and configuration.</p>
+    </div>
+</div>

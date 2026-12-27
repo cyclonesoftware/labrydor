@@ -61,6 +61,9 @@ public sealed class LocalCredentialService
         ArgumentException.ThrowIfNullOrWhiteSpace(password);
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
 
+        bool exists = await _credentialStore
+            .GetAsync(name, LocalCredentialKind.ConsolePassword, cancellationToken)
+            .ConfigureAwait(false) is not null;
         string salt = _tokenHasher.CreateSalt();
         string hash = _tokenHasher.Hash(password, salt);
 
@@ -69,7 +72,13 @@ public sealed class LocalCredentialService
             .ConfigureAwait(false);
 
         await _auditWriter
-            .RecordAsync(actor, AuditActions.CredentialCreated, name, previousValue: null, newValue: $"ConsolePassword:{role}", cancellationToken)
+            .RecordAsync(
+                actor,
+                exists ? AuditActions.CredentialPasswordChanged : AuditActions.CredentialCreated,
+                name,
+                previousValue: null,
+                newValue: $"ConsolePassword:{role}",
+                cancellationToken)
             .ConfigureAwait(false);
     }
 

@@ -110,6 +110,6 @@ Copy-Item C:\ProgramData\Labrydor\data\labrydor-agent.db* C:\Backups\Labrydor\ -
 Start-Service LabrydorAgent
 ```
 
-A backup can only be opened on the computer where it was made. See [Database Encryption]({{< relref "/operations/database-encryption" >}}).
+Opening a backup on another computer needs the recovery key. See [Database Encryption]({{< relref "/operations/database-encryption" >}}).
 
 Upgrades apply pending schema migrations forward automatically on first start. Downgrades are not supported once a newer schema migration has been applied; restore a pre-upgrade backup to roll back.

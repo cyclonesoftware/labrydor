@@ -14,6 +14,8 @@ The **Audit** screen (`/console/audit`) displays the local audit log of administ
 - Staged and activated configuration changes (with version numbers and actor)
 - Watch pause and resume operations
 - Secret creation, rotation, and deletion (metadata only — never values)
+- Added and removed users, and changes to their role or password
+- Creating a database recovery key, and using one (`--recover-database`)
 - Admin password resets (`--reset-admin-password`)
 - Lowering `Retention:AuditDays`
 

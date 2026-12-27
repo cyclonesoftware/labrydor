@@ -53,6 +53,35 @@
     </form>
 </div>
 
+@if (Model.CanManageRecoveryKey)
+{
+    <div class="panel" id="recovery" style="margin-bottom:16px; padding:20px">
+        <h2 style="margin-bottom:8px">Database Recovery Key</h2>
+        @if (Model.NewRecoveryKey is not null)
+        {
+            <div class="message">
+                <p style="margin-top:0"><strong>Save this key now. It is not shown again.</strong></p>
+                <p style="font-size:16px; overflow-wrap:anywhere"><code id="recovery-key">@Model.NewRecoveryKey</code></p>
+                <p style="margin-bottom:0">Keep it away from this computer and its backups, for example in a password manager. Earlier recovery keys no longer work with the current key file. Do not reload this page: that asks for another key.</p>
+            </div>
+        }
+        else
+        {
+            <p class="muted" style="margin:0 0 16px">
+                The database only opens on this computer. With a recovery key and a backup of the database <strong>and its <code>.key</code> file</strong>, you can also open it on another one. Saved secrets must then be entered again.
+            </p>
+            <p>@(Model.HasRecoveryKey ? "A recovery key exists. Creating a new one replaces it." : "No recovery key exists yet.")</p>
+            <form method="post" asp-page-handler="RecoveryKey" class="row" style="align-items:end; flex-wrap:wrap">
+                <label>
+                    <span>Your password</span>
+                    <input asp-for="RecoveryPassword" type="password" autocomplete="current-password" required />
+                </label>
+                <button class="primary" type="submit">@(Model.HasRecoveryKey ? "Replace recovery key" : "Create recovery key")</button>
+            </form>
+        }
+    </div>
+}
+
 <div class="grid">
     <div class="card">
         <h2>Storage</h2>

@@ -1,4 +1,7 @@
 using System.Net;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using Labrydor.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
@@ -110,6 +113,34 @@ public sealed class AgentDatabaseEncryptionTests : IDisposable
         await stop.CancelAsync();
         await writer;
         Assert.Empty(Directory.GetFiles(_directory, "*.check*"));
+    }
+
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public async Task ReplacedKeyFileKeepsTheServiceButNotOtherUsers()
+    {
+        string path = Path.Combine(_directory, "agent.db");
+        await new SqliteLocalDatabaseMigrator(path).MigrateAsync(CancellationToken.None);
+        SecurityIdentifier service = new("S-1-5-80-1545953630-1307764831-1952911599-2801967123-2045619107");
+        SecurityIdentifier users = new(WellKnownSidType.BuiltinUsersSid, null);
+        FileInfo keyFile = new(path + ".key");
+        FileSecurity security = keyFile.GetAccessControl(AccessControlSections.Access);
+        security.AddAccessRule(new FileSystemAccessRule(service, FileSystemRights.FullControl, AccessControlType.Allow));
+        security.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.Read, AccessControlType.Allow));
+        keyFile.SetAccessControl(security);
+
+        string recoveryKey = new AgentDatabaseRecovery(path).Create();
+        AssertAccess();
+        AgentDatabaseRecovery.Recover(path, recoveryKey);
+        AssertAccess();
+
+        void AssertAccess()
+        {
+            IdentityReference[] allowed = [.. new FileInfo(path + ".key").GetAccessControl(AccessControlSections.Access)
+                .GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Select(rule => rule.IdentityReference)];
+            Assert.Contains(service, allowed);
+            Assert.DoesNotContain(users, allowed);
+        }
     }
 
     [Fact]

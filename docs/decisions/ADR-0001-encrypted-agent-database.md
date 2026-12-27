@@ -24,7 +24,7 @@ The Agent's database holds file names, workflows, history and the audit log. Onl
 
 ## Consequences
 
-- A database can only be opened on the computer where it was made, until a recovery key exists.
+- A database can only be opened on the computer where it was made, unless a recovery key exists (ADR-0002).
 - Database-heavy work is slower. The Agent spends most of its time waiting on files and its own work cycle.
 - The SQLite engine now comes from a smaller project, so its releases need watching for security fixes.
 - The Agent needs Windows to open its database, as it already did for saved secrets.

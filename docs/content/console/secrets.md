@@ -16,5 +16,5 @@ The **Secrets** screen (`/console/secrets`) manages named credentials used by ne
 - **Reference syntax**: In workflow actions, reference a stored secret by name using `secret://<name>` (for example, `secret://webhook-api-key`).
 
 {{< callout type="warn" title="Cross-Machine Backup Limitation" >}}
-A database backup can only be opened on the computer where it was made, so secrets cannot be restored on another computer. Set up the new computer and enter the secret values again. See [Database Encryption]({{< relref "/operations/database-encryption" >}}).
+Secrets cannot be restored on another computer. After recovering a database there with its recovery key, enter the secret values again. See [Database Encryption]({{< relref "/operations/database-encryption" >}}).
 {{< /callout >}}

@@ -1,5 +1,6 @@
 using Labrydor.Application.LocalControl;
 using Labrydor.Application.Security;
+using Labrydor.Infrastructure.Persistence;
 using Labrydor.LocalApi.Console;
 using Microsoft.AspNetCore.Mvc;
 
@@ -9,18 +10,21 @@ public sealed class SettingsModel : ConsolePageModel
 {
     private readonly ConsoleSettingsProvider _settingsProvider;
     private readonly LocalCredentialService _credentials;
+    private readonly DatabaseRecoveryKeyService? _recoveryKeys;
     private readonly LocalNetworkSettingsService? _networkSettings;
 
     public SettingsModel(
         LocalRequestAuthorizer authorizer,
         ConsoleSettingsProvider settingsProvider,
         LocalCredentialService credentials,
-        LocalNetworkSettingsService? networkSettings = null)
+        LocalNetworkSettingsService? networkSettings = null,
+        DatabaseRecoveryKeyService? recoveryKeys = null)
         : base(authorizer)
     {
         _settingsProvider = settingsProvider ?? throw new ArgumentNullException(nameof(settingsProvider));
         _credentials = credentials ?? throw new ArgumentNullException(nameof(credentials));
         _networkSettings = networkSettings;
+        _recoveryKeys = recoveryKeys;
     }
 
     public ConsoleRuntimeSettings Settings { get; private set; } = new(string.Empty, string.Empty, string.Empty, string.Empty);
@@ -35,6 +39,16 @@ public sealed class SettingsModel : ConsolePageModel
 
     [BindProperty]
     public int ListenPort { get; set; } = 5075;
+
+    [BindProperty]
+    public string? RecoveryPassword { get; set; }
+
+    public bool CanManageRecoveryKey { get; private set; }
+
+    public bool HasRecoveryKey { get; private set; }
+
+    /// <summary>The key that was just created. It is part of this one response and is not stored.</summary>
+    public string? NewRecoveryKey { get; private set; }
 
     public string? Message { get; private set; }
 
@@ -82,8 +96,45 @@ public sealed class SettingsModel : ConsolePageModel
         return RedirectToPage(new { savedNetwork = true });
     }
 
+    public async Task<IActionResult> OnPostRecoveryKeyAsync()
+    {
+        IActionResult? failure = Require(LocalPermission.ManageCredentials);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        Response.Headers.CacheControl = "no-store";
+        if (_recoveryKeys is null)
+        {
+            ErrorMessage = "Recovery keys are not available on this host.";
+        }
+        else
+        {
+            try
+            {
+                NewRecoveryKey = await _recoveryKeys
+                    .CreateAsync(Actor, RecoveryPassword ?? string.Empty, HttpContext.RequestAborted).ConfigureAwait(false);
+                ErrorMessage = NewRecoveryKey is null ? "The password is not right. No recovery key was created." : null;
+            }
+            catch (Exception exception) when (exception is AgentDatabaseUnreadableException or IOException or UnauthorizedAccessException)
+            {
+                ErrorMessage = $"No recovery key was created. {exception.Message}";
+            }
+        }
+
+        // The other forms on this page did not post their values, so show the saved ones.
+        ModelState.Clear();
+        await LoadAsync().ConfigureAwait(false);
+        return Page();
+    }
+
     private async Task LoadAsync()
     {
+        CanManageRecoveryKey = _recoveryKeys is not null
+            && Principal is { } principal
+            && LocalAuthorizationPolicy.IsAuthorized(principal.Role, LocalPermission.ManageCredentials);
+        HasRecoveryKey = CanManageRecoveryKey && _recoveryKeys!.Exists;
         Settings = _settingsProvider.GetSettings();
         Credentials = await _credentials.ListAsync(HttpContext.RequestAborted).ConfigureAwait(false);
 

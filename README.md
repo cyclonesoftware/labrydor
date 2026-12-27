@@ -163,7 +163,7 @@ hugo server
 
 Labrydor Core is a single-system Agent. Read [limitations](docs/content/operations/limitations.md) before production use:
 
-- The database is encrypted with a key that only works on the computer where it was made. A backup cannot be opened on another computer.
+- Opening the encrypted database on another computer needs a recovery key, which you create in Settings. Saved secrets must then be entered again.
 - External exactly-once delivery for HTTP, SMTP, SFTP, and log actions depends on receivers honoring the attempt idempotency token.
 - Process, PowerShell, and CMD actions suppress automatic replay after effect start to avoid blind duplicates.
 - History and audit records expire according to the configured retention policy.
