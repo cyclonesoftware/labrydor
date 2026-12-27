@@ -4,6 +4,32 @@ All notable changes to Labrydor core are documented in this file.
 
 This changelog follows the spirit of Keep a Changelog, but each dated section is treated as a release instead of using an Unreleased section.
 
+## 2026-12-27
+
+### Added
+
+- Added a database recovery key. An administrator creates it in **Settings**, where it is shown once. With it, `--recover-database` opens a backup of the database and its key file on another computer. Saved secrets must be entered again. The console reminds administrators until a recovery key exists.
+- Added a **Users** screen, where administrators add and remove console users, set their role and reset their password.
+- Added **Change password** for every signed-in user. It signs the user out everywhere else.
+
+### Changed
+
+- The audit log now shows a changed password as `credential.password-changed` instead of `credential.created`.
+
+## 2026-12-26
+
+### Added
+
+- Encrypted the Agent database, including its write-ahead log. The Agent creates a random key on first start and stores it beside the database, protected by Windows for that computer. When the database and key do not belong together, the Agent stops and changes nothing.
+- Added `AgentDatabaseReader`, which opens an Agent database read-only for tools on the same computer.
+
+### Changed
+
+- **Breaking:** the Agent no longer opens unencrypted databases from earlier development builds, and does not convert them. Move the old database away to start with a new one.
+- A database backup can no longer be opened on another computer without a recovery key. Back up the `.key` file together with the database.
+- Replaced `Microsoft.Data.Sqlite` 10.0.16 with `Microsoft.Data.Sqlite.Core` 11.0.1 and `SQLite3MC.PCLRaw.bundle` 2.8.0.
+- The warning for a failed action no longer contains the file path or error text, because a service writes warnings to the Windows Event Log. Both are in an *Information* message and in the console history.
+
 ## 2026-12-25
 
 ### Added

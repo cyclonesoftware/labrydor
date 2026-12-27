@@ -29,4 +29,5 @@ When **PowerShell** or **Command** actions enable **Allow event path interpolati
 
 | Flag | Description |
 | --- | --- |
+| `--recover-database` | Makes a database from another computer usable on this one. Prompts for the recovery key (or reads it from standard input), records an audit entry, lists the saved secrets to enter again, and exits. Stop the Agent service first. See [Database Encryption]({{< relref "/operations/database-encryption" >}}). |
 | `--reset-admin-password` | Offline recovery mode. Prompts for a new `admin` console password (or reads from standard input), updates the credential hash, revokes `admin` API tokens and console sessions, records an audit entry, and exits without starting monitors or listeners. Stop the Agent service first. |

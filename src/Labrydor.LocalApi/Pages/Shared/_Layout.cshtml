@@ -14,8 +14,10 @@
     }
 
     ConsoleCustomization? customization = Context.RequestServices.GetService<ConsoleCustomization>();
+    LocalPrincipal? principal = ConsolePrincipal.FromClaims(User);
+    bool managesUsers = principal is not null && LocalAuthorizationPolicy.IsAuthorized(principal.Role, LocalPermission.ManageCredentials);
     ConsoleMenuLink[] moduleLinks = customization?.LinksFor(
-        ConsolePrincipal.FromClaims(User),
+        principal,
         Context.RequestServices.GetRequiredService<LocalRequestAuthorizer>()).ToArray() ?? [];
 }
 <!DOCTYPE html>
@@ -134,6 +136,16 @@
                         </svg>
                         <span>Settings</span>
                     </a>
+                    @if (managesUsers)
+                    {
+                        <a class="@(IsActive("/console/users") ? "active" : null)" href="/console/users">
+                            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="12" cy="7" r="4" />
+                                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                            </svg>
+                            <span>Users</span>
+                        </a>
+                    }
                 </div>
             </nav>
         </aside>
@@ -147,6 +159,7 @@
                     @if (User.Identity?.IsAuthenticated == true)
                     {
                         <span class="muted">@User.FindFirstValue(ClaimTypes.Name) (@User.FindFirstValue(ClaimTypes.Role))</span>
+                        <a class="button" href="/console/password">Change password</a>
                         <form class="inline" method="post" action="/console/logout">
                             @Html.AntiForgeryToken()
                             <button type="submit">Sign out</button>
@@ -155,6 +168,13 @@
                 </div>
             </header>
             <section class="page">
+                @if (managesUsers && Context.RequestServices.GetService<DatabaseRecoveryKeyService>() is { Exists: false })
+                {
+                    <div class="message" id="recovery-key-reminder" style="margin-bottom:16px">
+                        <strong>No recovery key yet.</strong> Without one, the database is lost if this computer or its Windows installation is.
+                        <a href="/console/settings#recovery">Create a recovery key</a>
+                    </div>
+                }
                 @RenderBody()
             </section>
         </main>

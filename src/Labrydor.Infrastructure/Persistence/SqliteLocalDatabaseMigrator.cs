@@ -22,6 +22,7 @@ public sealed class SqliteLocalDatabaseMigrator : ILocalDatabaseMigrator
     public async Task MigrateAsync(CancellationToken cancellationToken)
     {
         EnsureDirectoryExists();
+        AgentDatabaseEncryption.Prepare(_databasePath);
 
         try
         {

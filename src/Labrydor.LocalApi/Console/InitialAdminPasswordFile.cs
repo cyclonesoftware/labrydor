@@ -1,7 +1,6 @@
-using System.Security.AccessControl;
 using System.Security.Cryptography;
-using System.Security.Principal;
 using System.Text;
+using Labrydor.Infrastructure.Persistence;
 
 namespace Labrydor.LocalApi.Console;
 
@@ -33,41 +32,10 @@ public sealed class InitialAdminPasswordFile
         string password = RandomNumberGenerator.GetString(PasswordAlphabet, PasswordLength);
         Delete();
 
-        using FileStream stream = OpenRestricted();
+        using FileStream stream = RestrictedFile.Create(FilePath);
         stream.Write(Encoding.UTF8.GetBytes(password + Environment.NewLine));
         return password;
     }
 
     public void Delete() => File.Delete(FilePath);
-
-    private FileStream OpenRestricted()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return new FileStream(FilePath, new FileStreamOptions
-            {
-                Mode = FileMode.CreateNew,
-                Access = FileAccess.Write,
-                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
-            });
-        }
-
-        // Apply the access list at creation so the password is never briefly readable by other users, even
-        // when the containing directory still inherits broad read access.
-        FileSecurity security = new();
-        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        using WindowsIdentity agent = WindowsIdentity.GetCurrent();
-        foreach (SecurityIdentifier identity in new[]
-        {
-            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
-            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
-            agent.User ?? throw new InvalidOperationException("The Agent process has no Windows user identity.")
-        })
-        {
-            security.AddAccessRule(new FileSystemAccessRule(identity, FileSystemRights.FullControl, AccessControlType.Allow));
-        }
-
-        return new FileInfo(FilePath).Create(
-            FileMode.CreateNew, FileSystemRights.Write, FileShare.None, bufferSize: 4096, FileOptions.None, security);
-    }
 }

@@ -62,7 +62,7 @@ Labrydor Agent uses standard .NET configuration layering:
 | --- | --- | --- |
 | `Urls` | `http://127.0.0.1:5075` | Kestrel HTTP/HTTPS listen URL(s) for the Local Console and Local API. |
 | `AllowedHosts` | `*` | Allowed HTTP `Host` header values. |
-| `Storage:DatabasePath` | `data/labrydor-agent.db` | Path to the SQLite database. Relative paths resolve against `AppContext.BaseDirectory`. Production installs set `C:\ProgramData\Labrydor\data\labrydor-agent.db` in `appsettings.Production.json`. |
+| `Storage:DatabasePath` | `data/labrydor-agent.db` | Path to the encrypted SQLite database. Its key is stored beside it with `.key` added to the name. Relative paths resolve against `AppContext.BaseDirectory`. Production installs set `C:\ProgramData\Labrydor\data\labrydor-agent.db` in `appsettings.Production.json`. |
 | `LocalConsole:BootstrapAdminPassword` | *(unset)* | Optional initial password for `admin` console account when no console password exists in the database. Prefer `LABRYDOR_BOOTSTRAP_ADMIN_PASSWORD`. |
 
 ## Queue, Correlation, Readiness & Polling

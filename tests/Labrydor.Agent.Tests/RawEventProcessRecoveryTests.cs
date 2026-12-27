@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Labrydor.Application.Events;
 using Labrydor.Domain.Watches;
 using Labrydor.Infrastructure.Events;
+using Labrydor.Infrastructure.Persistence;
 using Labrydor.Infrastructure.Time;
 using Microsoft.Data.Sqlite;
 
@@ -66,8 +67,7 @@ public sealed class RawEventProcessRecoveryTests
 
             SqliteLogicalFilesystemEventStore logical = new(database);
             Assert.Equal(eventCount, (await logical.GetRecentAsync(eventCount + 1, CancellationToken.None)).Count);
-            await using SqliteConnection connection = new($"Data Source={database}");
-            await connection.OpenAsync();
+            await using SqliteConnection connection = AgentDatabaseReader.Open(database);
             await using SqliteCommand command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM logical_filesystem_event_sources;";
             Assert.Equal(eventCount, Convert.ToInt32(await command.ExecuteScalarAsync()));

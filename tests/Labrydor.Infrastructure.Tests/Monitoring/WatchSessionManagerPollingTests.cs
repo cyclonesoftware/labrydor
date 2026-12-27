@@ -33,7 +33,7 @@ public sealed class WatchSessionManagerPollingTests : IDisposable
     {
         await using WatchHarness harness = await WatchHarness.CreateAsync(_rootDirectory, _databasePath);
         await harness.Manager.ApplyActiveConfigurationAsync(CancellationToken.None);
-        await Task.Delay(250);
+        await harness.WaitForFirstScanAsync();
 
         string path = Path.Combine(_rootDirectory, "order.csv");
         await File.WriteAllTextAsync(path, "ok");
@@ -99,12 +99,16 @@ public sealed class WatchSessionManagerPollingTests : IDisposable
 
     private sealed class WatchHarness : IAsyncDisposable
     {
+        private readonly SqlitePollingSnapshotStore _snapshots;
+
         private WatchHarness(
             WatchSessionManager manager,
             SqliteFilesystemEventStore events,
+            SqlitePollingSnapshotStore snapshots,
             WatchId watchId)
         {
             Manager = manager;
+            _snapshots = snapshots;
             Events = events;
             WatchId = watchId;
         }
@@ -140,8 +144,9 @@ public sealed class WatchSessionManagerPollingTests : IDisposable
                 DateTimeOffset.UtcNow,
                 CancellationToken.None);
 
+            SqlitePollingSnapshotStore snapshots = new(databasePath);
             PollingFilesystemMonitor polling = new(
-                new SqlitePollingSnapshotStore(databasePath),
+                snapshots,
                 new PollingMonitorOptions { Interval = TimeSpan.FromMilliseconds(100), Recursive = false },
                 new SystemClock());
 
@@ -153,7 +158,17 @@ public sealed class WatchSessionManagerPollingTests : IDisposable
                 new FilesystemWatchRootAccessor(),
                 new SystemClock());
 
-            return new WatchHarness(manager, events, watchId);
+            return new WatchHarness(manager, events, snapshots, watchId);
+        }
+
+        /// <summary>Files that exist during the first scan are the starting point, so they are not reported as new.</summary>
+        public async Task WaitForFirstScanAsync()
+        {
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(20));
+            while (await _snapshots.LoadAsync(WatchId, timeout.Token) == DirectorySnapshotLoad.NotFound)
+            {
+                await Task.Delay(20, timeout.Token);
+            }
         }
 
         public ValueTask DisposeAsync() => new(Manager.StopAllAsync(CancellationToken.None));

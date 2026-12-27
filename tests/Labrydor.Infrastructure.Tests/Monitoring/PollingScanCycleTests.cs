@@ -97,7 +97,7 @@ public sealed class PollingScanCycleTests : IDisposable
         await NewCycle(new RecordingRawFilesystemEventSink()).ExecuteAsync(CancellationToken.None);
 
         // Corrupt the persisted snapshot into an unsupported format version.
-        await using (SqliteConnection connection = new($"Data Source={_databasePath}"))
+        await using (SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath))
         {
             await connection.OpenAsync();
             await using SqliteCommand command = connection.CreateCommand();

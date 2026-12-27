@@ -232,6 +232,9 @@ internal static class AgentServices
         services.AddSingleton<ILocalAuditWriter>(sp =>
             new LocalAuditWriter(sp.GetRequiredService<IAuditEventStore>(), sp.GetRequiredService<IClock>()));
         services.AddSingleton<LocalCredentialService>();
+        services.AddSingleton<LocalUserService>();
+        services.AddSingleton<IDatabaseRecoveryKeyStore>(_ => new AgentDatabaseRecovery(databasePath()));
+        services.AddSingleton<DatabaseRecoveryKeyService>();
         services.AddSingleton<LocalSecretService>();
         services.AddSingleton<WatchControlService>();
         services.AddSingleton<LocalHistoryService>();

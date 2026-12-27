@@ -20,7 +20,7 @@ public sealed class ModuleConsoleTests(SampleHostFixture host)
         Assert.Contains(menu.Items, item => item is { Title: "Sample tools", Path: "/console/sample-tools" });
         Assert.Equal(
             ["/console", "/console/workflows", "/console/watches", "/console/secrets", "/console/history",
-                "/console/health", "/console/audit", "/console/diagnostics", "/console/settings"],
+                "/console/health", "/console/audit", "/console/diagnostics", "/console/settings", "/console/users"],
             menu.Items.Select(item => item.Path).Except(ModuleLinks));
     }
 

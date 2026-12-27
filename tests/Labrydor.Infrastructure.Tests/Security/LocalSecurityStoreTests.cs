@@ -23,7 +23,7 @@ public sealed class LocalSecurityStoreTests : IDisposable
     {
         await MigrateAsync();
 
-        await using SqliteConnection connection = new($"Data Source={_databasePath}");
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
         await connection.OpenAsync();
 
         Assert.True(SqliteLocalDatabaseMigrator.LatestSchemaVersion >= 6);
@@ -49,7 +49,7 @@ public sealed class LocalSecurityStoreTests : IDisposable
         Assert.Equal(new[] { "smtp-password" }, await store.ListNamesAsync(CancellationToken.None));
 
         // The stored blob must not contain the plaintext.
-        await using SqliteConnection connection = new($"Data Source={_databasePath}");
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
         await connection.OpenAsync();
         await using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "SELECT protected_value FROM local_secrets WHERE name = 'smtp-password';";

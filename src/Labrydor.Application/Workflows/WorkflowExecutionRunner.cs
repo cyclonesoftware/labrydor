@@ -244,11 +244,15 @@ public sealed class WorkflowExecutionRunner
 
             string failure = DescribeFailure(actionDefinition, result);
             _logger.LogWarning(
-                "Action {ActionId} failed with {ResultCode} for workflow execution {WorkflowExecutionId} logical event {LogicalEventId} path {Path}: {Error}",
+                "Action {ActionId} failed with {ResultCode} for workflow execution {WorkflowExecutionId} logical event {LogicalEventId}",
                 context.Action.Id,
                 result.ResultCode,
                 context.ExecutionId,
-                context.TriggerEvent.Id,
+                context.TriggerEvent.Id);
+            // File names stay out of warnings, because a service writes those to the Windows Event Log.
+            _logger.LogInformation(
+                "Action {ActionId} failed for path {Path}: {Error}",
+                context.Action.Id,
                 context.TriggerEvent.Path,
                 result.Message);
             await UpsertActionAsync(state, ExecutionStatus.Failed, attempt, now, null, result, attemptToken, effectStartedAtUtc, cancellationToken).ConfigureAwait(false);

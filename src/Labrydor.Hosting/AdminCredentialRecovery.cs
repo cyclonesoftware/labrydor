@@ -24,15 +24,15 @@ internal static class AdminCredentialRecovery
         new InitialAdminPasswordFile(databasePath).Delete();
     }
 
-    internal static string ReadPassword()
+    internal static string ReadPassword(string prompt = "New admin password (input hidden): ")
     {
-        // Automation supplies stdin so the password never appears in process arguments or config files.
+        // Automation supplies stdin so the secret never appears in process arguments or config files.
         if (Console.IsInputRedirected)
         {
             return Console.ReadLine() ?? string.Empty;
         }
 
-        Console.Write("New admin password (input hidden): ");
+        Console.Write(prompt);
         StringBuilder password = new();
         while (true)
         {

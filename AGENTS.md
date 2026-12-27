@@ -89,6 +89,10 @@ core — those are Enterprise-tier concerns and do not belong in the public core
 only: the `ISecretStoreProvider` contract in `Labrydor.PluginSdk` and desired-state secret delivery in
 configuration packages, so an Enterprise implementation can supply a different store without forking core.
 
+One exception: a recovery key for the Agent's own database, held only by the administrator, is allowed. It is
+shown once, never stored in readable form, and must not recover saved credentials. See
+`docs/decisions/ADR-0002-database-recovery-key.md`.
+
 ## Engineering Standards
 
 Use standard .NET naming and organization:

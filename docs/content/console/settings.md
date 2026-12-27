@@ -1,16 +1,20 @@
 ---
 title: "Settings"
-description: "Read-only view of runtime host settings from appsettings.json, environment variables, and retention policy."
+description: "Network binding, the database recovery key, and the runtime settings loaded at startup."
 weight: 10
 ---
 
-The **Settings** screen (`/console/settings`) displays the Agent's effective runtime settings loaded at startup.
+The **Settings** screen (`/console/settings`) sets the network binding, creates the database recovery key, and displays the runtime settings loaded at startup.
 
-{{< screenshot src="images/screenshots/settings.png" alt="Labrydor Local Console Settings" caption="Read-only Settings view displaying Storage, Health, and Retention configuration." >}}
+{{< screenshot src="images/screenshots/settings.png" alt="Labrydor Local Console Settings" caption="Settings with network binding, the recovery key, and the values loaded at startup." >}}
+
+## Database Recovery Key
+
+Administrators can create a key that opens a backup of the database on another computer. It needs your password and is shown once. See [Database Encryption]({{< relref "/operations/database-encryption" >}}).
 
 ## Displayed Settings
 
-All values on this screen are **read-only** in the UI. To change them, update `appsettings.json` / `appsettings.Production.json` (or environment variables) and restart the `LabrydorAgent` service:
+These values are **read-only** in the UI. To change them, update `appsettings.json` / `appsettings.Production.json` (or environment variables) and restart the `LabrydorAgent` service:
 
 - **Storage**: `Storage:DatabasePath`
 - **Health Thresholds**: `Health:QueueWarningPendingCount`, `Health:QueueCriticalPendingCount`, `Health:QueueWarningProcessingCount`

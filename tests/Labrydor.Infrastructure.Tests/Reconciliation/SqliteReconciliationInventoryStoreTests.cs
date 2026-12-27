@@ -57,7 +57,7 @@ public sealed class SqliteReconciliationInventoryStoreTests : IDisposable
         await MigrateAsync();
         WatchId watchId = WatchId.New();
 
-        await using SqliteConnection connection = new($"Data Source={_databasePath}");
+        await using SqliteConnection connection = SqliteLocalDatabase.OpenConnection(_databasePath);
         await connection.OpenAsync();
         await using SqliteCommand command = connection.CreateCommand();
         command.CommandText =
